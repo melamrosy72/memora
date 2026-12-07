@@ -1,0 +1,151 @@
+# 05 — Data Model
+
+**Status:** Confirmed for Phase 1 (embedding column added in Phase 5).
+
+---
+
+## 1. Prisma Schema (MVP draft)
+
+```prisma
+model User {
+  id            String         @id @default(uuid())
+  createdAt     DateTime       @default(now())
+  conversations Conversation[]
+  memories      Memory[]
+}
+
+model Conversation {
+  id               String    @id @default(uuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id])
+  title            String?
+  lastSeq          Int       @default(0) // message seq allocator (§3)
+  processedUpTo    Int       @default(0) // batch watermark (ADR-004)
+  summary          String?               // display-only (ADR-001)
+  summaryUpdatedAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  messages         Message[]
+
+  @@index([userId, updatedAt])
+}
+
+model Message {
+  id             String         @id @default(uuid())
+  conversationId String
+  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  seq            Int
+  role           MessageRole
+  status         MessageStatus  @default(COMPLETED)
+  content        String
+  createdAt      DateTime       @default(now())
+  memorySources  MemorySource[]
+
+  @@unique([conversationId, seq])
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+enum MessageStatus {
+  STREAMING
+  COMPLETED
+  FAILED
+  INTERRUPTED
+}
+
+model Memory {
+  id             String         @id @default(uuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id])
+  type           MemoryType
+  content        String         // atomic, self-contained statement (ADR-002)
+  importance     Int            // 1–5
+  prefKey        String?        // PROCEDURAL only (ADR-005)
+  prefValue      String?        // PROCEDURAL only, enum-validated in app
+  status         MemoryStatus   @default(ACTIVE)
+  supersededById String?
+  supersededBy   Memory?        @relation("Supersede", fields: [supersededById], references: [id], onDelete: SetNull)
+  supersedes     Memory[]       @relation("Supersede")
+  sources        MemorySource[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  // Phase 5: embedding Unsupported("vector(N)")
+
+  @@index([userId, status, type])
+}
+
+enum MemoryType {
+  SEMANTIC
+  EPISODIC
+  PROCEDURAL
+}
+
+enum MemoryStatus {
+  ACTIVE
+  SUPERSEDED
+}
+
+model MemorySource {
+  memoryId  String
+  messageId String
+  memory    Memory  @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([memoryId, messageId])
+}
+```
+
+## 2. Database Constraints (raw SQL in migration)
+
+The Prisma schema cannot express these; they are added to the migration SQL so application bugs cannot violate the rules.
+
+```sql
+-- ADR-005: procedural ⇔ has preference key/value
+ALTER TABLE "Memory" ADD CONSTRAINT memory_pref_check
+  CHECK ((type = 'PROCEDURAL') = ("prefKey" IS NOT NULL AND "prefValue" IS NOT NULL));
+
+-- ADR-003: episodic memories are never superseded
+ALTER TABLE "Memory" ADD CONSTRAINT memory_episodic_not_superseded
+  CHECK (NOT (type = 'EPISODIC' AND status = 'SUPERSEDED'));
+
+-- ADR-005: one active preference per key per user
+CREATE UNIQUE INDEX memory_active_pref_unique
+  ON "Memory" ("userId", "prefKey")
+  WHERE status = 'ACTIVE' AND type = 'PROCEDURAL';
+
+ALTER TABLE "Memory" ADD CONSTRAINT memory_importance_range
+  CHECK (importance BETWEEN 1 AND 5);
+
+-- Phase 5 (ADR-003): partial vector index on active memories only
+-- CREATE INDEX ... USING hnsw (embedding ...) WHERE status = 'ACTIVE';
+```
+
+## 3. Message `seq` Allocation
+
+`seq` is allocated per conversation inside the message-insert transaction:
+
+```sql
+UPDATE "Conversation" SET "lastSeq" = "lastSeq" + 1 WHERE id = $1 RETURNING "lastSeq";
+-- then INSERT the message with that seq, same transaction
+```
+
+The row lock serializes inserts per conversation, so within a conversation **commit order = seq order**. The ADR-004 watermark depends on this.
+
+**Why not a Postgres sequence / `autoincrement`:** sequence values are assigned at insert time, not commit time. Tx A gets 10 (uncommitted), Tx B gets 11 and commits, the batch processes up to 11 and sets the watermark to 11, then Tx A commits 10, which is below the watermark and is never processed. Silent data loss.
+
+## 4. Ownership
+
+- `Conversation` and `Memory` carry `userId` directly. `Message` is owned through its conversation.
+- Every query on owned data filters by `userId`.
+- Validator (app-level): a memory's source messages must belong to conversations of the same `userId` and have `role = USER` (ADR-001). Cross-table checks are not expressible as CHECK constraints.
+
+## 5. Not in this draft
+
+| Item | Added in |
+|---|---|
+| `embedding` column + HNSW index | Phase 5 (model and dimension chosen then) |
+| LLM usage / cost tracking table | Phase 2 |
+| Conversation deletion policy (effect on derived memories) | Deferred; not in MVP scope |
