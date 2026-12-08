@@ -1,7 +1,21 @@
 # Memora — Progress
 
 **Phase:** 2 — LLM Integration ([BOARD](BOARD.md))
-**Next action:** Commit Phase 1 (user). Then Phase 2 step 1: choose LLM provider + model (ADR-006).
+**Last session:** 2026-12-08. Phase 1 committed and pushed (`4af956e`).
+
+## ▶ Resume here
+
+**Next action:** Phase 2 step 1: decide LLM provider + model → write ADR-006.
+This step is a **decision discussion, not code**. Present the options (structured outputs, streaming, cost, privacy / data retention of the provider, SDK quality), verified against current official docs, then ask the user to choose.
+
+**Start the dev environment:**
+
+```
+docker compose up -d --wait     # Postgres
+npm run start:dev               # app → http://localhost:3000/health
+```
+
+**Working agreement:** see [CLAUDE.md](CLAUDE.md) (loaded automatically by Claude Code).
 
 ## Phase 0 — Done (2026-12-08)
 
@@ -27,6 +41,9 @@
 - User-initiated memory delete = hard delete.
 - Message `seq` allocated by per-conversation counter (row lock), not a Postgres sequence.
 - Send-message lifecycle: user msg + STREAMING placeholder → COMPLETED / FAILED / INTERRUPTED; disconnect aborts; startup recovers stale STREAMING.
+- Business rules enforced as DB constraints (6, see 05-data-model §2), each covered by a test. Applied migrations are never edited; add a new one.
+- `CurrentUserService` is the only source of the owner `userId`.
+- Logs never contain message, memory, summary or prompt content (03-architecture §3).
 
 ## Knowledge gaps to cover
 
@@ -34,6 +51,7 @@
 - Atomicity vs detection in idempotency: "skip if processed" fails without atomic commit.
 - Persistent prompt injection via memory; allowlist needs constrained values, not just keys.
 - Postgres sequences are assigned at insert, not commit: unsafe as a watermark cursor.
+- Prisma self-relations (`supersededBy` / `supersedes`), `onDelete` choices, and why the pointer lives on the old row.
 
 ## Implementation status
 
@@ -43,4 +61,5 @@
 - Phase 1 step 3 done: Prisma 7.10.1 (pinned; npm `latest` points to an 8.0 RC) with `@prisma/adapter-pg`. Config in `prisma7.config.ts` (CLI 7.10 default name). Client generated to `src/generated/prisma` (gitignored, `postinstall` regenerates). Global `PrismaModule`. Init migration + 5 hand-written constraints, 8 DB tests green. `npm run db:migrate` to apply migrations.
 - Phase 1 step 4 done: `MEMORA_USER_ID` (UUID, required) in env. Global `CurrentUserService` exposes `id` and upserts the user on boot. All owned queries must take `userId` from it.
 - Phase 1 step 5 done: built-in `ConsoleLogger` with `LOG_LEVEL` threshold, boot logs buffered, shutdown hooks enabled. `GET /health` (200 / 503 on DB down, verified live). Scaffold sample controller removed. Logging rule: never log message/memory/prompt content (03-architecture §3).
-- **Phase 1 complete (2026-12-08):** 8 unit + 11 e2e tests green; 6 DB constraints (2 migrations), build + lint clean.
+- **Phase 1 complete (2026-12-08):** 8 unit + 11 e2e tests green; 6 DB constraints (2 migrations), build + lint clean. Committed + pushed as `4af956e`.
+- Open housekeeping: upgrade Node to 24 LTS (or ≥22.22.3) when convenient.
