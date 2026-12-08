@@ -8,6 +8,8 @@ You are my **Senior AI Backend Engineer, Software Architect, and Socratic Techni
 - `BOARD.md`: phase/step checklist. Tick the step and move the **→** marker after each step.
 - `specs/`: overview, architecture, memory system, data model. `specs/decisions/`: ADRs.
 - `AGENTS.md`: NestJS 12 notes (ESM only, Vitest, first-party packages).
+- `stages/`: one Mermaid flow diagram per finished phase (boot → request → validation → logging).
+- `npm run try -- "..."` / `npm run try:json -- "..."`: hands-on LLM playground (spends free-tier requests).
 
 ## My background
 

@@ -1,11 +1,18 @@
 # Memora — Progress
 
 **Phase:** 3 — Conversations ([BOARD](BOARD.md))
-**Last session:** 2026-12-08. Phase 1 committed and pushed (`4af956e`).
+**Last session:** 2026-12-08. Phase 2 committed and pushed (`1e0f483`).
 
 ## ▶ Resume here
 
-**Next action:** user commits Phase 2. Then Phase 3 step 1: conversation endpoints (create / list / get).
+**Next action:** Phase 3 step 1: conversation endpoints (create / list / get). Read [03-architecture §2](specs/03-architecture.md) (APIs & chat lifecycle) and [05-data-model](specs/05-data-model.md) first; the tables already exist (Phase 1 migrations). Every query takes `userId` from `CurrentUserService`.
+
+**Carry into Phase 3 (from Phase 2):**
+- Send-message SSE: `ai.streamText({ messages, label: 'chat', abortSignal })` + `pipeUIMessageStreamToResponse(res)`. A disconnecting reader aborts the call (decision A, re-confirmed); map to `INTERRUPTED`.
+- LLM APIs are stateless: history must be loaded from the DB and re-sent on every call (Phase 3 step 5, token budget).
+- The default model is a reasoning model: set `maxOutputTokens` high enough (≥1000) or answers come back empty with `finishReason: 'length'`. ~1–3s of hidden reasoning before the first chunk → UI needs a "thinking" state.
+- Keep live LLM calls out of tests: fake `fetch` via `aiOptions(config, fakeFetch)` (see `src/llm/ai-options.spec.ts`). 50 requests/day cap.
+- Flow docs: one Mermaid file per phase in `stages/` (see `stages/phase-2-flow.md`); write `stages/phase-3-flow.md` when Phase 3 is done.
 
 **Try it by hand:** `npm run try -- "prompt"` (streamed) or `npm run try:json -- "message"` (fact extraction). 1 request each (2 if repaired).
 
@@ -46,7 +53,6 @@ npm run start:dev               # app → http://localhost:3000/health
 - `CurrentUserService` is the only source of the owner `userId`.
 - Logs never contain message, memory, summary or prompt content (03-architecture §3).
 - LLM provider = OpenRouter free tier, model via `LLM_MODEL`, `require_parameters: true` (ADR-006). Client = `@nestjs/ai` + `@ai-sdk/openai-compatible`.
-
 - Fake / non-sensitive conversations only until the Phase 8 privacy review: free OpenRouter hosts may train on prompts (ADR-006).
 
 ## Deferred
@@ -65,6 +71,7 @@ npm run start:dev               # app → http://localhost:3000/health
 - Persistent prompt injection via memory; allowlist needs constrained values, not just keys.
 - Postgres sequences are assigned at insert, not commit: unsafe as a watermark cursor.
 - Prisma self-relations (`supersededBy` / `supersedes`), `onDelete` choices, and why the pointer lives on the old row.
+- Phase 2 lessons (covered, worth a quiz): reasoning tokens count against `maxOutputTokens`; schema validation checks shape, not meaning; repair only non-truncated output; 429 per-minute vs daily told apart by reset time; free-tier cost = requests, not dollars.
 
 ## Implementation status
 
@@ -80,5 +87,6 @@ npm run start:dev               # app → http://localhost:3000/health
 - Phase 2 step 3 done: `streamText` verified. Tests with a fake OpenRouter SSE stream (keep-alive comment, usage chunk, `[DONE]`): chunks in order, usage at end, `stream_options.include_usage` sent; abort mid-stream cancels the upstream request, not retried. Live: first chunk at ~2.1s (81 hidden reasoning tokens before any text), total 2.2s. Browser SSE endpoint is Phase 3 (`pipeUIMessageStreamToResponse`; a disconnecting reader aborts the call = decision A).
 - Phase 2 step 4 done: `generateObjectWithRepair` (`src/llm/generate-object.ts`): strict `json_schema`, Zod-validated; on `AiOutputError` one repair call with the bad answer + validation error; truncated (`finishReason: 'length'`) not repaired. 5 tests (fake fetch). Live: valid JSON, but all 3 facts typed `procedural` (2 should be semantic/episodic): schema validation checks shape, not meaning → Phase 4 validator + eval set.
 - Phase 2 step 5 done: `onUsage` → one `[Llm]` log line per model call (`call=<label> model= attempt= stream= in= out= reasoning= finish= <ms>`), no content; test asserts the prompt/answer never appear. Cost not computed: free model; add `pricing` to the model when switching to paid. Callers should set `label` (e.g. `chat`, `extraction`).
-- **Phase 2 complete (2026-12-08):** 22 unit tests green, build + lint clean. Live: streamed reply, validated structured output, usage log line. Flow diagram (boot → call → validation → logging): [stages/phase-2-flow.md](stages/phase-2-flow.md).
+- **Phase 2 complete (2026-12-08), committed + pushed as `1e0f483`:** 22 unit tests green, build + lint clean. Live: streamed reply, validated structured output, usage log line. Flow diagram (boot → call → validation → logging): [stages/phase-2-flow.md](stages/phase-2-flow.md).
 - Open housekeeping: upgrade Node to 24 LTS (or ≥22.22.3) when convenient.
+- Windows PowerShell drops `--` before npm, so npm swallows `--flags` meant for scripts: bake flags into separate npm scripts (as `try:json` does).
