@@ -10,6 +10,10 @@ export const envSchema = z.object({
   MEMORA_USER_ID: z.uuid(),
   // Minimum level printed; everything at or above it is logged.
   LOG_LEVEL: z.enum(LOG_LEVELS).default('log'),
+  // LLM gateway (ADR-006). Never logged.
+  OPENROUTER_API_KEY: z.string().min(1),
+  // OpenRouter model id. Must support `structured_outputs` (see ADR-006).
+  LLM_MODEL: z.string().min(1),
 });
 
 export type Env = z.infer<typeof envSchema>;

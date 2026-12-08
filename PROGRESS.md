@@ -1,12 +1,13 @@
 # Memora — Progress
 
-**Phase:** 2 — LLM Integration ([BOARD](BOARD.md))
+**Phase:** 3 — Conversations ([BOARD](BOARD.md))
 **Last session:** 2026-12-08. Phase 1 committed and pushed (`4af956e`).
 
 ## ▶ Resume here
 
-**Next action:** Phase 2 step 1: decide LLM provider + model → write ADR-006.
-This step is a **decision discussion, not code**. Present the options (structured outputs, streaming, cost, privacy / data retention of the provider, SDK quality), verified against current official docs, then ask the user to choose.
+**Next action:** user commits Phase 2. Then Phase 3 step 1: conversation endpoints (create / list / get).
+
+**Try it by hand:** `npm run try -- "prompt"` (streamed) or `npm run try:json -- "message"` (fact extraction). 1 request each (2 if repaired).
 
 **Start the dev environment:**
 
@@ -44,6 +45,18 @@ npm run start:dev               # app → http://localhost:3000/health
 - Business rules enforced as DB constraints (6, see 05-data-model §2), each covered by a test. Applied migrations are never edited; add a new one.
 - `CurrentUserService` is the only source of the owner `userId`.
 - Logs never contain message, memory, summary or prompt content (03-architecture §3).
+- LLM provider = OpenRouter free tier, model via `LLM_MODEL`, `require_parameters: true` (ADR-006). Client = `@nestjs/ai` + `@ai-sdk/openai-compatible`.
+
+- Fake / non-sensitive conversations only until the Phase 8 privacy review: free OpenRouter hosts may train on prompts (ADR-006).
+
+## Deferred
+
+| Item | Revisit when |
+|---|---|
+| Circuit breaker after a daily 429 (skip calls until 00:00 UTC instead of a fast-failing request each time) | Daily cap is hit in practice |
+| Generation that keeps running after the tab closes (ChatGPT style): relay + 409 while generating + stop endpoint. Re-confirmed 2026-12-08: keep abort on disconnect | Answers get lost to closed tabs in practice |
+| Daily request counter vs the 50/day cap (OpenRouter `GET /api/v1/key` → `free_model_daily_requests`) | Cap hit during Phase 4/7 eval work |
+| Confirm real 429 headers (`X-RateLimit-Reset` unit, `Retry-After` presence) | First real 429 is seen |
 
 ## Knowledge gaps to cover
 
@@ -62,4 +75,10 @@ npm run start:dev               # app → http://localhost:3000/health
 - Phase 1 step 4 done: `MEMORA_USER_ID` (UUID, required) in env. Global `CurrentUserService` exposes `id` and upserts the user on boot. All owned queries must take `userId` from it.
 - Phase 1 step 5 done: built-in `ConsoleLogger` with `LOG_LEVEL` threshold, boot logs buffered, shutdown hooks enabled. `GET /health` (200 / 503 on DB down, verified live). Scaffold sample controller removed. Logging rule: never log message/memory/prompt content (03-architecture §3).
 - **Phase 1 complete (2026-12-08):** 8 unit + 11 e2e tests green; 6 DB constraints (2 migrations), build + lint clean. Committed + pushed as `4af956e`.
+- Phase 2 step 1 done: ADR-006 written; `@nestjs/ai`, `@nestjs/resilience`, `ai`, `@ai-sdk/openai-compatible` installed; `OPENROUTER_API_KEY` + `LLM_MODEL` env (required); `AiModule` registered globally from `src/llm/ai-options.ts`. Live call verified: `generateText` → `OK`, ~1s, usage reported. Default model is a reasoning model: `maxOutputTokens` must leave room for reasoning tokens (limit 20 → empty text, `finishReason: 'length'`). Keys live in `.env` only, never `.env.example` (tracked).
+- Phase 2 step 2 done: retry/timeout defaults in `aiOptions` + `withRateLimitReset` fetch wrapper (ADR-006 §5). 5 tests via fake `fetch` (no live calls): request body, per-minute 429 retried, daily 429 not retried, 5xx retried once, 401 not retried. Mutation-checked.
+- Phase 2 step 3 done: `streamText` verified. Tests with a fake OpenRouter SSE stream (keep-alive comment, usage chunk, `[DONE]`): chunks in order, usage at end, `stream_options.include_usage` sent; abort mid-stream cancels the upstream request, not retried. Live: first chunk at ~2.1s (81 hidden reasoning tokens before any text), total 2.2s. Browser SSE endpoint is Phase 3 (`pipeUIMessageStreamToResponse`; a disconnecting reader aborts the call = decision A).
+- Phase 2 step 4 done: `generateObjectWithRepair` (`src/llm/generate-object.ts`): strict `json_schema`, Zod-validated; on `AiOutputError` one repair call with the bad answer + validation error; truncated (`finishReason: 'length'`) not repaired. 5 tests (fake fetch). Live: valid JSON, but all 3 facts typed `procedural` (2 should be semantic/episodic): schema validation checks shape, not meaning → Phase 4 validator + eval set.
+- Phase 2 step 5 done: `onUsage` → one `[Llm]` log line per model call (`call=<label> model= attempt= stream= in= out= reasoning= finish= <ms>`), no content; test asserts the prompt/answer never appear. Cost not computed: free model; add `pricing` to the model when switching to paid. Callers should set `label` (e.g. `chat`, `extraction`).
+- **Phase 2 complete (2026-12-08):** 22 unit tests green, build + lint clean. Live: streamed reply, validated structured output, usage log line. Flow diagram (boot → call → validation → logging): [stages/phase-2-flow.md](stages/phase-2-flow.md).
 - Open housekeeping: upgrade Node to 24 LTS (or ≥22.22.3) when convenient.

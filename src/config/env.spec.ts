@@ -2,16 +2,28 @@ import { envSchema } from './env.js';
 
 const DATABASE_URL = 'postgresql://u:p@localhost:5432/db';
 const MEMORA_USER_ID = '6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d';
-const base = { DATABASE_URL, MEMORA_USER_ID };
+const llm = {
+  OPENROUTER_API_KEY: 'sk-or-test',
+  LLM_MODEL: 'vendor/model:free',
+};
+const base = { DATABASE_URL, MEMORA_USER_ID, ...llm };
 
 describe('envSchema', () => {
   it('applies defaults', () => {
-    expect(envSchema.parse(base)).toEqual({ PORT: 3000, LOG_LEVEL: 'log', ...base });
+    expect(envSchema.parse(base)).toEqual({
+      PORT: 3000,
+      LOG_LEVEL: 'log',
+      ...base,
+    });
   });
 
   it('rejects an unknown LOG_LEVEL', () => {
-    expect(envSchema.safeParse({ ...base, LOG_LEVEL: 'debug' }).success).toBe(true);
-    expect(envSchema.safeParse({ ...base, LOG_LEVEL: 'info' }).success).toBe(false);
+    expect(envSchema.safeParse({ ...base, LOG_LEVEL: 'debug' }).success).toBe(
+      true,
+    );
+    expect(envSchema.safeParse({ ...base, LOG_LEVEL: 'info' }).success).toBe(
+      false,
+    );
   });
 
   it('coerces PORT from string', () => {
@@ -24,13 +36,31 @@ describe('envSchema', () => {
   });
 
   it('requires a postgres DATABASE_URL', () => {
-    expect(envSchema.safeParse({ MEMORA_USER_ID }).success).toBe(false);
-    expect(envSchema.safeParse({ ...base, DATABASE_URL: 'mysql://u:p@localhost/db' }).success).toBe(false);
-    expect(envSchema.safeParse({ ...base, DATABASE_URL: 'not a url' }).success).toBe(false);
+    expect(envSchema.safeParse({ MEMORA_USER_ID, ...llm }).success).toBe(false);
+    expect(
+      envSchema.safeParse({ ...base, DATABASE_URL: 'mysql://u:p@localhost/db' })
+        .success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({ ...base, DATABASE_URL: 'not a url' }).success,
+    ).toBe(false);
   });
 
   it('requires MEMORA_USER_ID to be a UUID', () => {
-    expect(envSchema.safeParse({ DATABASE_URL }).success).toBe(false);
-    expect(envSchema.safeParse({ ...base, MEMORA_USER_ID: 'me' }).success).toBe(false);
+    expect(envSchema.safeParse({ DATABASE_URL, ...llm }).success).toBe(false);
+    expect(envSchema.safeParse({ ...base, MEMORA_USER_ID: 'me' }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('envSchema LLM settings', () => {
+  it('requires OPENROUTER_API_KEY and LLM_MODEL', () => {
+    expect(
+      envSchema.safeParse({ ...base, OPENROUTER_API_KEY: '' }).success,
+    ).toBe(false);
+    expect(envSchema.safeParse({ ...base, LLM_MODEL: undefined }).success).toBe(
+      false,
+    );
   });
 });
