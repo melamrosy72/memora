@@ -1,0 +1,93 @@
+# Memora — Board
+
+Legend: `[x]` done · `[ ]` todo · **→** current step
+Decisions, knowledge gaps and status notes live in [PROGRESS.md](PROGRESS.md).
+
+| Phase | Status | Estimate |
+|---|---|---|
+| 0 · Specs | ✅ Done | — |
+| 1 · Foundation | ✅ Done | ~2–3h |
+| 2 · LLM Integration | 🔄 Next | ~3–4h |
+| 3 · Conversations | ⏳ Todo | ~3–4h |
+| 4 · Memory Extraction | ⏳ Todo | ~1–2 days |
+| 5 · Embeddings & Retrieval | ⏳ Todo | ~1 day |
+| 6 · Context Injection | ⏳ Todo | ~0.5–1 day |
+| 7 · Lifecycle & Quality | ⏳ Todo | ~1–2 days |
+| 8 · Production Readiness | ⏳ Todo | ~1–2 days |
+
+Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (prompt iteration).
+
+---
+
+## Phase 0 · Specs ✅
+- [x] Pipeline shape (ADR-001)
+- [x] Memory unit & lifecycle (ADR-002, ADR-003)
+- [x] Processing unit & idempotency (ADR-004)
+- [x] Context assembly & trust (ADR-005)
+- [x] Data model
+- [x] APIs & chat lifecycle
+
+## Phase 1 · Foundation ✅
+- [x] NestJS scaffold, strict TS, env-validated config
+- [x] Docker Compose: Postgres (`pgvector/pgvector` image)
+- [x] Prisma schema + first migration + raw-SQL constraints + tests that constraints reject bad rows
+- [x] Seed single user; `MEMORA_USER_ID` config
+- [x] Logging, health endpoint (Vitest already set up by scaffold)
+
+**Done when:** `docker compose up` → migrate → tests green.
+
+## Phase 2 · LLM Integration
+- [ ] **→** Provider + model choice (ADR-006); LLM client module
+- [ ] Completion with timeout + retry on retryable errors only
+- [ ] Streaming
+- [ ] Structured output with schema validation (output treated as untrusted)
+- [ ] Token usage + cost logging per call
+
+**Done when:** one streamed reply and one validated structured output work.
+
+## Phase 3 · Conversations
+- [ ] Conversation endpoints (create / list / get)
+- [ ] Message insert with per-conversation `seq` counter + ordering test
+- [ ] Send-message SSE stream + lifecycle (STREAMING → COMPLETED / FAILED / INTERRUPTED), abort on disconnect
+- [ ] Startup recovery of stale STREAMING rows
+- [ ] Conversation history in prompt within a token budget
+
+**Done when:** you can chat with Memora (no memory yet).
+
+## Phase 4 · Memory Extraction
+- [ ] Extraction prompt + output schema (`m1` refs)
+- [ ] Validator: refs exist, user role, in `(W, M]`, enum preferences
+- [ ] Summary generation
+- [ ] Batch run: watermark + atomic commit + optimistic check; `POST /processing/run`
+- [ ] `GET /memories` for inspection; scheduling (decide BullMQ vs `@nestjs/schedule`)
+
+**Done when:** chat → run batch → correct memories with sources, including after a simulated crash and retry.
+
+## Phase 5 · Embeddings & Retrieval
+- [ ] Embedding model + dimension + memory language (ADR)
+- [ ] Migration: `embedding` column + partial HNSW index on `ACTIVE`
+- [ ] Embed in batch, before the commit transaction
+- [ ] Single retrieval method (user, active, top-k, threshold) + superseded-never-returned test
+- [ ] Small hand-written eval set; measure recall@k
+
+## Phase 6 · Context Injection — loop closes
+- [ ] Prompt assembler: base + rendered prefs + memory rules + nonce'd memory block
+- [ ] Escaping + injection tests (closing tag, instructions inside memory)
+- [ ] Token budget split: memories vs history
+- [ ] End-to-end test: fact in conversation A → batch → used in conversation B
+
+**Done when:** the full memory loop works (core MVP).
+
+## Phase 7 · Lifecycle & Quality
+- [ ] Conflict pipeline: top-k similar → LLM `ADD / UPDATE / NOOP`
+- [ ] Procedural same-key supersede
+- [ ] Delete, restore (swap), `GET /memories/:id` with sources
+- [ ] Extraction-quality and dedupe eval sets
+- [ ] Deferred items only where data justifies (pre-filter, chunking, importance policy)
+
+## Phase 8 · Production Readiness
+- [ ] Memory-poisoning / prompt-injection test suite
+- [ ] Observability: LLM call traces, batch run reports
+- [ ] Cost review; prompt caching where the provider supports it
+- [ ] Dockerize app + CI
+- [ ] Privacy review: data minimization to provider, secrets handling

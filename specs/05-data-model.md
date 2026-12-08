@@ -100,7 +100,7 @@ model MemorySource {
 
 ## 2. Database Constraints (raw SQL in migration)
 
-The Prisma schema cannot express these; they are added to the migration SQL so application bugs cannot violate the rules.
+The Prisma schema cannot express these; they are added to the migration SQL so application bugs cannot violate the rules. Implemented in `prisma/migrations/` (actual names: `Memory_pref_check`, `Memory_episodic_not_superseded_check`, `Memory_active_pref_key`, `Memory_importance_check`, `Conversation_watermark_check` in `*_init`; `Memory_active_has_no_successor_check` in `*_memory_active_has_no_successor`); covered by `test/db-constraints.e2e-spec.ts`. Prisma's drift check ignores them, so `migrate dev` will not try to drop them.
 
 ```sql
 -- ADR-005: procedural ⇔ has preference key/value
@@ -118,6 +118,14 @@ CREATE UNIQUE INDEX memory_active_pref_unique
 
 ALTER TABLE "Memory" ADD CONSTRAINT memory_importance_range
   CHECK (importance BETWEEN 1 AND 5);
+
+-- ADR-003: an ACTIVE memory never points to a successor
+ALTER TABLE "Memory" ADD CONSTRAINT memory_active_has_no_successor_check
+  CHECK (NOT (status = 'ACTIVE' AND "supersededById" IS NOT NULL));
+
+-- ADR-004: the watermark can never pass the last allocated seq
+ALTER TABLE "Conversation" ADD CONSTRAINT conversation_watermark_check
+  CHECK ("processedUpTo" >= 0 AND "processedUpTo" <= "lastSeq");
 
 -- Phase 5 (ADR-003): partial vector index on active memories only
 -- CREATE INDEX ... USING hnsw (embedding ...) WHERE status = 'ACTIVE';

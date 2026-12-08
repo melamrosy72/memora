@@ -1,0 +1,101 @@
+// Source of truth: specs/05-data-model.md. Rules Prisma cannot express
+// (CHECK constraints, partial unique index, extensions) live in the migration SQL.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            String         @id @default(uuid())
+  createdAt     DateTime       @default(now())
+  conversations Conversation[]
+  memories      Memory[]
+}
+
+model Conversation {
+  id               String    @id @default(uuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id])
+  title            String?
+  lastSeq          Int       @default(0) // message seq allocator (05-data-model §3)
+  processedUpTo    Int       @default(0) // batch watermark (ADR-004)
+  summary          String? // display-only (ADR-001)
+  summaryUpdatedAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  messages         Message[]
+
+  @@index([userId, updatedAt])
+}
+
+model Message {
+  id             String         @id @default(uuid())
+  conversationId String
+  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  seq            Int
+  role           MessageRole
+  status         MessageStatus  @default(COMPLETED)
+  content        String
+  createdAt      DateTime       @default(now())
+  memorySources  MemorySource[]
+
+  @@unique([conversationId, seq])
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+enum MessageStatus {
+  STREAMING
+  COMPLETED
+  FAILED
+  INTERRUPTED
+}
+
+model Memory {
+  id             String         @id @default(uuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id])
+  type           MemoryType
+  content        String // atomic, self-contained statement (ADR-002)
+  importance     Int // 1–5, CHECK in migration
+  prefKey        String? // PROCEDURAL only (ADR-005)
+  prefValue      String? // PROCEDURAL only, enum-validated in app
+  status         MemoryStatus   @default(ACTIVE)
+  supersededById String?
+  supersededBy   Memory?        @relation("Supersede", fields: [supersededById], references: [id], onDelete: SetNull)
+  supersedes     Memory[]       @relation("Supersede")
+  sources        MemorySource[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  // Phase 5: embedding Unsupported("vector(N)")
+
+  @@index([userId, status, type])
+}
+
+enum MemoryType {
+  SEMANTIC
+  EPISODIC
+  PROCEDURAL
+}
+
+enum MemoryStatus {
+  ACTIVE
+  SUPERSEDED
+}
+
+model MemorySource {
+  memoryId  String
+  messageId String
+  memory    Memory  @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([memoryId, messageId])
+}

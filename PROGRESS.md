@@ -1,7 +1,7 @@
 # Memora — Progress
 
-**Phase:** 1 — Project Foundation ([ROADMAP](ROADMAP.md))
-**Next action:** Phase 1 step 1: NestJS scaffold + Docker Compose (pgvector) + Prisma schema + first migration with raw-SQL constraints.
+**Phase:** 2 — LLM Integration ([BOARD](BOARD.md))
+**Next action:** Commit Phase 1 (user). Then Phase 2 step 1: choose LLM provider + model (ADR-006).
 
 ## Phase 0 — Done (2026-12-08)
 
@@ -37,4 +37,10 @@
 
 ## Implementation status
 
-Not started.
+- Stack: NestJS 12 (ESM only), TypeScript 6 strict, Vitest 4, oxlint, npm. Node 22.16 (Nest CLI 12 wants ≥22.22.3: warnings only; upgrade when convenient).
+- Phase 1 step 1 done: scaffold + env validation (`src/config/env.ts`, zod via `ConfigModule` `validationSchema`). App refuses to boot on invalid env.
+- Phase 1 step 2 done: `compose.yaml` runs Postgres 18.7 + pgvector 0.8.7 on `127.0.0.1:5432` (dev creds `memora/memora`), healthcheck, named volume; persistence across container recreate verified. Start with `docker compose up -d --wait`.
+- Phase 1 step 3 done: Prisma 7.10.1 (pinned; npm `latest` points to an 8.0 RC) with `@prisma/adapter-pg`. Config in `prisma7.config.ts` (CLI 7.10 default name). Client generated to `src/generated/prisma` (gitignored, `postinstall` regenerates). Global `PrismaModule`. Init migration + 5 hand-written constraints, 8 DB tests green. `npm run db:migrate` to apply migrations.
+- Phase 1 step 4 done: `MEMORA_USER_ID` (UUID, required) in env. Global `CurrentUserService` exposes `id` and upserts the user on boot. All owned queries must take `userId` from it.
+- Phase 1 step 5 done: built-in `ConsoleLogger` with `LOG_LEVEL` threshold, boot logs buffered, shutdown hooks enabled. `GET /health` (200 / 503 on DB down, verified live). Scaffold sample controller removed. Logging rule: never log message/memory/prompt content (03-architecture §3).
+- **Phase 1 complete (2026-12-08):** 8 unit + 11 e2e tests green; 6 DB constraints (2 migrations), build + lint clean.

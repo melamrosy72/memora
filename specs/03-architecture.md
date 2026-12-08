@@ -107,9 +107,23 @@ Rules:
 |---|---|---|
 | `POST` | `/processing/run` | Trigger the memory batch manually (dev only) |
 
-### 2.4 Deferred
+### 2.4 Operational
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/health` | `200 {status:"ok",db:"up"}` when Postgres answers `SELECT 1`, else `503` |
+
+### 2.5 Deferred
 
 | Item | Revisit when |
 |---|---|
 | Memory edit endpoint | User-authored memories get a source model |
 | Direct preference settings endpoint | Users want to set preferences outside chat |
+
+---
+
+## 3. Logging
+
+- Nest built-in `ConsoleLogger`; minimum level from `LOG_LEVEL` (default `log`).
+- **Logs never contain message content, memory content, summaries, or prompts.** Log IDs, counts, statuses, durations, token usage, and error types. Reason: logs are a second copy of private data that the user's "delete memory" cannot reach. If prompt-level debugging is needed, it goes behind an explicit dev-only flag (decided in Phase 2).
+- JSON log output and request tracing: Phase 8.
