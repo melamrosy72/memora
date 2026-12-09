@@ -1,8 +1,10 @@
 import { AiModule } from '@nestjs/ai';
-import { Module } from '@nestjs/common';
+import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
+import { APP_PIPE } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { envSchema } from './config/env.js';
 import { HealthController } from './health/health.controller.js';
+import { ConversationsModule } from './conversations/conversations.module.js';
 import { aiOptions } from './llm/ai-options.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { UserModule } from './user/user.module.js';
@@ -13,7 +15,10 @@ import { UserModule } from './user/user.module.js';
     AiModule.forRootAsync({ isGlobal: true, inject: [ConfigService], useFactory: aiOptions }),
     PrismaModule,
     UserModule,
+    ConversationsModule,
   ],
   controllers: [HealthController],
+  // APP_PIPE (not useGlobalPipes in main.ts) so e2e tests that skip main.ts validate too.
+  providers: [{ provide: APP_PIPE, useValue: new StandardSchemaValidationPipe() }],
 })
 export class AppModule {}

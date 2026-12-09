@@ -8,7 +8,7 @@ Decisions, knowledge gaps and status notes live in [PROGRESS.md](PROGRESS.md).
 | 0 · Specs | ✅ Done | — |
 | 1 · Foundation | ✅ Done | ~2–3h |
 | 2 · LLM Integration | ✅ Done | ~3–4h |
-| 3 · Conversations | 🔄 Next | ~3–4h |
+| 3 · Conversations | ✅ Done | ~3–4h |
 | 4 · Memory Extraction | ⏳ Todo | ~1–2 days |
 | 5 · Embeddings & Retrieval | ⏳ Todo | ~1 day |
 | 6 · Context Injection | ⏳ Todo | ~0.5–1 day |
@@ -45,17 +45,17 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 
 **Done when:** one streamed reply and one validated structured output work.
 
-## Phase 3 · Conversations
-- [ ] **→** Conversation endpoints (create / list / get)
-- [ ] Message insert with per-conversation `seq` counter + ordering test
-- [ ] Send-message SSE stream + lifecycle (STREAMING → COMPLETED / FAILED / INTERRUPTED), abort on disconnect
-- [ ] Startup recovery of stale STREAMING rows
-- [ ] Conversation history in prompt within a token budget
+## Phase 3 · Conversations ✅
+- [x] Conversation endpoints (create / list / get)
+- [x] Message insert with per-conversation `seq` counter + ordering test
+- [x] Send-message SSE stream + lifecycle (STREAMING → COMPLETED / FAILED / INTERRUPTED), abort on disconnect
+- [x] Startup recovery of stale STREAMING rows
+- [x] Conversation history in prompt within a token budget
 
 **Done when:** you can chat with Memora (no memory yet).
 
 ## Phase 4 · Memory Extraction
-- [ ] Extraction prompt + output schema (`m1` refs)
+- [ ] **→** Extraction prompt + output schema (`m1` refs)
 - [ ] Validator: refs exist, user role, in `(W, M]`, enum preferences
 - [ ] Summary generation
 - [ ] Batch run: watermark + atomic commit + optimistic check; `POST /processing/run`

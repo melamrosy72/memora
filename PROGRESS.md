@@ -1,18 +1,22 @@
 # Memora — Progress
 
-**Phase:** 3 — Conversations ([BOARD](BOARD.md))
-**Last session:** 2026-12-08. Phase 2 committed and pushed (`1e0f483`).
+**Phase:** 3 — Conversations ✅ complete, **not committed yet** ([BOARD](BOARD.md))
+**Last session:** 2026-12-09. Phase 3 steps 4–5 done; flow diagram in [stages/phase-3-flow.md](stages/phase-3-flow.md).
 
 ## ▶ Resume here
 
-**Next action:** Phase 3 step 1: conversation endpoints (create / list / get). Read [03-architecture §2](specs/03-architecture.md) (APIs & chat lifecycle) and [05-data-model](specs/05-data-model.md) first; the tables already exist (Phase 1 migrations). Every query takes `userId` from `CurrentUserService`.
+**Next action:** you commit Phase 3 (all of `src/conversations/`, 3 new e2e files, `stages/phase-3-flow.md`, `vitest.config.e2e.ts`, docs). Then Phase 4 step 1: extraction prompt + output schema (`m1` refs).
 
-**Carry into Phase 3 (from Phase 2):**
-- Send-message SSE: `ai.streamText({ messages, label: 'chat', abortSignal })` + `pipeUIMessageStreamToResponse(res)`. A disconnecting reader aborts the call (decision A, re-confirmed); map to `INTERRUPTED`.
-- LLM APIs are stateless: history must be loaded from the DB and re-sent on every call (Phase 3 step 5, token budget).
-- The default model is a reasoning model: set `maxOutputTokens` high enough (≥1000) or answers come back empty with `finishReason: 'length'`. ~1–3s of hidden reasoning before the first chunk → UI needs a "thinking" state.
-- Keep live LLM calls out of tests: fake `fetch` via `aiOptions(config, fakeFetch)` (see `src/llm/ai-options.spec.ts`). 50 requests/day cap.
-- Flow docs: one Mermaid file per phase in `stages/` (see `stages/phase-2-flow.md`); write `stages/phase-3-flow.md` when Phase 3 is done.
+**Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.
+
+**Carry into Phase 4:**
+- Extraction = `generateObjectWithRepair` (`src/llm/generate-object.ts`) with `label: 'extraction'`; background job, so pass a larger retry `maxDelay` (e.g. `'65s'`) than the chat's 10s.
+- Extractor context uses the same message filter as chat history (03-architecture §2.1 rule 2): `MessagesService.history` already implements it; reuse or extract the `where`.
+- Reasoning model: reasoning tokens count against `maxOutputTokens` (empty answer + `finishReason: 'length'` if too low).
+- Schema validation checks shape, not meaning (Phase 2: all facts typed `procedural`) → validator + eval set are Phase 4 steps 2 and later.
+- Tests: `FakeModel` + `overrideModels` for service-level tests (`test/chat.e2e-spec.ts`), fake `fetch` for provider-level ones. 50 requests/day cap (4 used on 2026-12-09).
+- E2E files run serially (`fileParallelism: false`): any new e2e file boots an app and runs startup recovery.
+- Flow docs: write `stages/phase-4-flow.md` when Phase 4 is done.
 
 **Try it by hand:** `npm run try -- "prompt"` (streamed) or `npm run try:json -- "message"` (fact extraction). 1 request each (2 if repaired).
 
@@ -62,15 +66,20 @@ npm run start:dev               # app → http://localhost:3000/health
 | Circuit breaker after a daily 429 (skip calls until 00:00 UTC instead of a fast-failing request each time) | Daily cap is hit in practice |
 | Generation that keeps running after the tab closes (ChatGPT style): relay + 409 while generating + stop endpoint. Re-confirmed 2026-12-08: keep abort on disconnect | Answers get lost to closed tabs in practice |
 | Daily request counter vs the 50/day cap (OpenRouter `GET /api/v1/key` → `free_model_daily_requests`) | Cap hit during Phase 4/7 eval work |
+| Hide reasoning from the browser (decision A confirmed, see Resume here) | You ask for it |
 | Confirm real 429 headers (`X-RateLimit-Reset` unit, `Retry-After` presence) | First real 429 is seen |
 
 ## Knowledge gaps to cover
 
+- Cursor pagination over a mutable sort key: the cursor must carry the sort values from when the page was read, not a row id to re-read.
 - Memory poisoning / self-reinforcing memory loops (revisit Phase 6/8).
 - Atomicity vs detection in idempotency: "skip if processed" fails without atomic commit.
 - Persistent prompt injection via memory; allowlist needs constrained values, not just keys.
 - Postgres sequences are assigned at insert, not commit: unsafe as a watermark cursor.
+- `SELECT max(seq)+1` races: plain reads take no lock, so concurrent transactions read the same max; the unique index turns that into lost messages (fewer rows), not duplicates. Concurrency tests must use `Promise.allSettled` and assert all fulfilled.
 - Prisma self-relations (`supersededBy` / `supersedes`), `onDelete` choices, and why the pointer lives on the old row.
+- "Stream ended" ≠ "row final": the response closes before post-stream writes; read-your-writes needs the write inside the stream's flush (AI SDK `onEnd`), which our wrapper does not expose.
+- Token estimates without a tokenizer: estimate on the safe side (bytes, not chars, so Arabic is not undercounted), then calibrate against the provider's reported input tokens.
 - Phase 2 lessons (covered, worth a quiz): reasoning tokens count against `maxOutputTokens`; schema validation checks shape, not meaning; repair only non-truncated output; 429 per-minute vs daily told apart by reset time; free-tier cost = requests, not dollars.
 
 ## Implementation status
@@ -88,5 +97,14 @@ npm run start:dev               # app → http://localhost:3000/health
 - Phase 2 step 4 done: `generateObjectWithRepair` (`src/llm/generate-object.ts`): strict `json_schema`, Zod-validated; on `AiOutputError` one repair call with the bad answer + validation error; truncated (`finishReason: 'length'`) not repaired. 5 tests (fake fetch). Live: valid JSON, but all 3 facts typed `procedural` (2 should be semantic/episodic): schema validation checks shape, not meaning → Phase 4 validator + eval set.
 - Phase 2 step 5 done: `onUsage` → one `[Llm]` log line per model call (`call=<label> model= attempt= stream= in= out= reasoning= finish= <ms>`), no content; test asserts the prompt/answer never appear. Cost not computed: free model; add `pricing` to the model when switching to paid. Callers should set `label` (e.g. `chat`, `extraction`).
 - **Phase 2 complete (2026-12-08), committed + pushed as `1e0f483`:** 22 unit tests green, build + lint clean. Live: streamed reply, validated structured output, usage log line. Flow diagram (boot → call → validation → logging): [stages/phase-2-flow.md](stages/phase-2-flow.md).
+- Phase 3 step 1 done: `ConversationsModule` (`src/conversations/`). `POST /conversations` (optional `title`, trimmed, 1–200), `GET /conversations?limit=&cursor=` (newest `updatedAt` first, Prisma cursor = id of last item, `nextCursor` null on the last page, limit 1–100, default 20), `GET /conversations/:id` (metadata + summary; non-UUID → 400, unknown or another user's → 404). Validation: Zod schemas through a global `StandardSchemaValidationPipe` (`APP_PIPE`, so e2e tests get it too). 14 e2e tests (`test/conversations.e2e-spec.ts`); ownership filter mutation-checked.
+- Phase 3 step 2 done: `MessagesService` (`src/conversations/messages.service.ts`). `append(conversationId, messages[])` allocates consecutive seqs in one interactive transaction via Prisma `conversation.update({ lastSeq: { increment: n } })` (verified SQL: single `UPDATE ... SET lastSeq = lastSeq + $1, updatedAt = $2 WHERE id AND userId RETURNING` = row lock until commit, bumps `updatedAt`), then `createManyAndReturn`. Unknown / other user's conversation → P2025 → 404. `GET /conversations/:id/messages` (ordered by seq, unpaginated). 6 e2e tests; the 20-concurrent-appends test was mutation-checked against a `max(seq)+1` allocator (17/20 rejected with a unique violation).
+- Phase 3 step 3 done: `ChatService.send` (`src/conversations/chat.service.ts`) + `POST /conversations/:id/messages` (`content` trimmed 1–10 000). Flow: `append([user, STREAMING placeholder])` → `ai.streamText({ label: 'chat', maxOutputTokens: 2000, abortSignal })` → `pipeUIMessageStreamToResponse(res)` (AI SDK UI message stream, SSE) → `finalize` via `updateMany where status = STREAMING`. Partial text from a second `textStream` reader. Classification: own `AbortController` fired by `res.on('close')` when `!writableFinished` → INTERRUPTED; any other failure → FAILED; failure before the first chunk → 502 with no provider detail. No history yet (step 5). 8 e2e tests with `FakeModel` + `overrideModels` (no network); disconnect tested over a real socket; abort listener and partial-text handling mutation-checked. Live: COMPLETED reply in ~2.5s; a client hang-up aborted the real call (no usage line) and stored INTERRUPTED.
+- Step 1 fix (found in step 3): conversation-list cursor is now `<updatedAt ISO>_<id>` with a `(updatedAt, id) <` keyset filter. Prisma's `cursor: { id }` re-reads the cursor row's current `updatedAt`, so a conversation that got a message between pages jumped to the top and the next page repeated rows (seen as a flaky e2e test while chat tests ran in parallel). `test/conversations.e2e-spec.ts` now runs as its own user (`overrideProvider(CurrentUserService)`); regression test mutation-checked.
+- Phase 3 step 4 done: `ChatService.onApplicationBootstrap` → `updateMany STREAMING → INTERRUPTED` (all users, before listen; content kept as stored, so `''`). One `WARN` line with the count, only when > 0. E2E files now run serially (`fileParallelism: false`): each file boots an app, and a boot's recovery would interrupt another file's live stream (the suite was a multi-instance deployment on one DB). E2E time 8s → 16s. 1 e2e test boots a second app over a crashed-state conversation; mutation-checked (hook unwired, wrong filter). Live: stuck row → `Recovered 1 …` logged before "application successfully started" → INTERRUPTED.
+- Phase 3 step 5 done: history in the prompt. `MessagesService.history(id, beforeSeq, 200)` loads user messages + `COMPLETED` non-empty assistant replies; `fitToBudget` (`src/conversations/history.ts`) keeps the newest whole messages while the estimate (UTF-8 bytes / 3) is ≤ 8 000 tokens, stops at the first that does not fit, drops a leading assistant reply, always keeps the new message. Log line `history=kept/loaded estTokens=` (counts only). 6 unit + 2 e2e tests; 4 mutations caught (status filter, skip vs stop, leading-assistant drop, history not sent). Live (4 requests): turn 2 recalled name + employer from turn 1; an Egyptian Arabic question got «اسمك عمر وتشتغل في شركة أكمي»; estimate 336 vs provider `in=268` (≈25% high, the safe side; `in` includes chat-template tokens).
+- Found in step 5: the SSE response ends a few ms **before** `finalize` writes the row (`@nestjs/ai`'s pipe has no hook that runs before the stream closes). Accepted: a person cannot follow up that fast. Tests now wait for the row (`settled()` in `test/chat.e2e-spec.ts`); the FAILED-partial test had been passing by timing luck.
+- **Phase 3 complete (2026-12-09):** 28 unit + 44 e2e tests green, build + lint clean. Flow diagram: [stages/phase-3-flow.md](stages/phase-3-flow.md).
+- Live-test gotcha: Git Bash `curl -d '<arabic>'` sends `?` (codepage); send non-ASCII bodies from a UTF-8 file with `--data-binary @file`.
 - Open housekeeping: upgrade Node to 24 LTS (or ≥22.22.3) when convenient.
 - Windows PowerShell drops `--` before npm, so npm swallows `--flags` meant for scripts: bake flags into separate npm scripts (as `try:json` does).

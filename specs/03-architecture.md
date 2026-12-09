@@ -38,6 +38,8 @@ Delimiter hardening:
 
 These are hardening, not the security boundary. The boundary is ADR-005: memory text never gains instruction authority.
 
+History (part 5), implemented in Phase 3 step 5: all user messages + `COMPLETED` non-empty assistant replies before the new message (§2.1 rule 2); newest whole messages kept while the estimate (UTF-8 bytes / 3) stays ≤ 8 000 tokens; contiguous (stops at the first message that does not fit); a leading assistant reply is dropped; the new message is always kept. Accepted window: the SSE response ends a few ms before finalize, so a follow-up sent in that instant does not see the previous reply.
+
 Same-day gap accepted: other conversations from today are not in context until the batch processes them.
 
 ### 1.3 Hard-preference allowlist — Proposed MVP keys
@@ -83,9 +85,17 @@ Rules:
 1. A user message is valid memory evidence **regardless** of whether its reply succeeded.
 2. Only `COMPLETED` assistant messages enter the hot-path conversation history and the extractor's context. (Assistant messages are never evidence; ADR-001.)
 3. Client disconnect **aborts** generation (no tokens spent on unread output).
-4. Startup recovery of stale `STREAMING` rows assumes one app instance. Multi-instance needs heartbeat/timeout-based recovery.
+4. Startup recovery of stale `STREAMING` rows assumes one app instance. Multi-instance needs heartbeat/timeout-based recovery. Implemented (Phase 3 step 4): `ChatService.onApplicationBootstrap` runs `STREAMING → INTERRUPTED` for all users before the app listens; content stays as stored (`''`, partial text is only written at finalize). The e2e suite runs files serially for the same reason (each file boots an app).
 
 Deferred: continue generation in background after disconnect (refresh-resilience).
+
+### Conversation endpoints — Implemented (Phase 3 step 1)
+
+- `POST /conversations` body `{ title?: string }` (trimmed, 1–200 chars); body may be omitted.
+- `GET /conversations?limit=20&cursor=<nextCursor>` → `{ items: [{ id, title, createdAt, updatedAt }], nextCursor }`. Ordered by `updatedAt desc, id desc`. `nextCursor` = `<updatedAt ISO>_<id>` of the page's last item (treat as opaque), `null` on the last page. Keyset on the cursor's *values*: a conversation that gets activity while paging moves to the top and is not repeated (offset or id-only cursors repeat rows).
+- `GET /conversations/:id` → `{ id, title, summary, summaryUpdatedAt, createdAt, updatedAt }`. 400 for a non-UUID id, 404 for unknown **or another user's** id (no existence leak).
+- `GET /conversations/:id/messages` → `[{ id, seq, role, status, content, createdAt }]` ordered by `seq`, all statuses (client decides what to show). Unpaginated in MVP. Same 400/404 rules.
+- `POST /conversations/:id/messages` body `{ content }` (trimmed, 1–10 000 chars) → `200 text/event-stream`, the AI SDK UI message stream (`start`, `text-delta`…, `finish`, `[DONE]`; `error` chunk on a mid-stream failure, without provider detail). 404 / 400 before anything is stored or streamed. `502` when the model fails before the first chunk (the user message and a `FAILED` assistant row are still stored).
 
 ### 2.2 Memories
 
