@@ -1,11 +1,11 @@
 # Memora — Progress
 
 **Phase:** 4 — Memory Extraction ([BOARD](BOARD.md))
-**Last session:** 2026-12-18. Phase 4 step 1 done (extraction prompt + schema).
+**Last session:** 2026-12-18. Phase 4 steps 1–2 done (extraction prompt + schema, validator). Branch `feat/phase-4-memory-extraction`.
 
 ## ▶ Resume here
 
-**Next action:** Phase 4 step 2: validator. Input = `extractMemories()` output + its `refs` map; reject a memory/preference citing an unknown ref, an assistant message, or a ref outside `(W, M]` (the map holds only batch messages, so "outside" = not in the map). Preference enum pairing is already enforced by the schema.
+**Next action:** Phase 4 step 3: summary generation (one per conversation, regenerated from the full conversation each run; display-only, ADR-001 / 04-memory-system §3 rule 4).
 
 **Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.
 
@@ -109,6 +109,7 @@ npm run start:dev               # app → http://localhost:3000/health
 - Found in step 5: the SSE response ends a few ms **before** `finalize` writes the row (`@nestjs/ai`'s pipe has no hook that runs before the stream closes). Accepted: a person cannot follow up that fast. Tests now wait for the row (`settled()` in `test/chat.e2e-spec.ts`); the FAILED-partial test had been passing by timing luck.
 - **Phase 3 complete (2026-12-09), committed as `85befbd`:** 28 unit + 44 e2e tests green, build + lint clean. Flow diagram: [stages/phase-3-flow.md](stages/phase-3-flow.md).
 - Phase 4 step 1 done (2026-12-18): `src/memory/extraction.ts` (schema, `EXTRACTION_INSTRUCTIONS`, `buildExtractionPrompt`, `extractMemories`) + `src/memory/preferences.ts`. Transcript sent as one JSON object (`context` c-refs, `messages` m-refs, role, date, content), so content cannot pose as another message; `refs` map holds batch messages only. Key/value pairing via Zod `.refine` (mismatch → repair call). Memories written in English (assumption; language formally deferred to Phase 5). 7 unit tests, pairing check mutation-checked. `try:json` now runs the real extractor. Live (2 requests): run 1 kept the move as one semantic claim → added a "change = semantic new state + episodic event" rule → run 2 correct (works at Globex / moved in Dec 2026 / `ar` / `concise`), reasoning 754 tokens, 12.5s.
+- Phase 4 step 2 done (2026-12-18): `validateExtraction(output, refs)` (`src/memory/validate.ts`) → `{ memories: MemoryCandidate[], rejected: counts }`. One bad source (unknown/context ref, assistant message) rejects the whole item (spec rule, not just the ref); content trimmed, blank or > 500 chars rejected; preferences → `PROCEDURAL` candidates with template content, importance 5; same key twice → latest source wins. No repair call for rejects (costs a request; add if logs show frequent drops). 11 unit tests; 5 mutations caught (no role check, strip-ref-only, first/last-in-list wins, no length cap).
 - Live-test gotcha: Git Bash `curl -d '<arabic>'` sends `?` (codepage); send non-ASCII bodies from a UTF-8 file with `--data-binary @file`.
 - Open housekeeping: upgrade Node to 24 LTS (or ≥22.22.3) when convenient.
 - Windows PowerShell drops `--` before npm, so npm swallows `--flags` meant for scripts: bake flags into separate npm scripts (as `try:json` does).
