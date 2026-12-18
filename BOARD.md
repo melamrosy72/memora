@@ -9,7 +9,7 @@ Decisions, knowledge gaps and status notes live in [PROGRESS.md](PROGRESS.md).
 | 1 · Foundation | ✅ Done | ~2–3h |
 | 2 · LLM Integration | ✅ Done | ~3–4h |
 | 3 · Conversations | ✅ Done | ~3–4h |
-| 4 · Memory Extraction | ⏳ Todo | ~1–2 days |
+| 4 · Memory Extraction | 🔄 1/5 | ~1–2 days |
 | 5 · Embeddings & Retrieval | ⏳ Todo | ~1 day |
 | 6 · Context Injection | ⏳ Todo | ~0.5–1 day |
 | 7 · Lifecycle & Quality | ⏳ Todo | ~1–2 days |
@@ -55,8 +55,8 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 **Done when:** you can chat with Memora (no memory yet).
 
 ## Phase 4 · Memory Extraction
-- [ ] **→** Extraction prompt + output schema (`m1` refs)
-- [ ] Validator: refs exist, user role, in `(W, M]`, enum preferences
+- [x] Extraction prompt + output schema (`m1` refs)
+- [ ] **→** Validator: refs exist, user role, in `(W, M]`, enum preferences
 - [ ] Summary generation
 - [ ] Batch run: watermark + atomic commit + optimistic check; `POST /processing/run`
 - [ ] `GET /memories` for inspection; scheduling (decide BullMQ vs `@nestjs/schedule`)

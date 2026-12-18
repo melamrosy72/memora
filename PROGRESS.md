@@ -1,11 +1,11 @@
 # Memora — Progress
 
-**Phase:** 3 — Conversations ✅ complete, **not committed yet** ([BOARD](BOARD.md))
-**Last session:** 2026-12-09. Phase 3 steps 4–5 done; flow diagram in [stages/phase-3-flow.md](stages/phase-3-flow.md).
+**Phase:** 4 — Memory Extraction ([BOARD](BOARD.md))
+**Last session:** 2026-12-18. Phase 4 step 1 done (extraction prompt + schema).
 
 ## ▶ Resume here
 
-**Next action:** you commit Phase 3 (all of `src/conversations/`, 3 new e2e files, `stages/phase-3-flow.md`, `vitest.config.e2e.ts`, docs). Then Phase 4 step 1: extraction prompt + output schema (`m1` refs).
+**Next action:** Phase 4 step 2: validator. Input = `extractMemories()` output + its `refs` map; reject a memory/preference citing an unknown ref, an assistant message, or a ref outside `(W, M]` (the map holds only batch messages, so "outside" = not in the map). Preference enum pairing is already enforced by the schema.
 
 **Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.
 
@@ -51,6 +51,8 @@ npm run start:dev               # app → http://localhost:3000/health
 - Procedural memories = allowlisted keys + enum values, server-rendered into system prompt; all other memories = untrusted JSON data block (ADR-005).
 - Prompt layout confirmed; per-request random memory tag + `<`/`>` escaping as hardening.
 - User-initiated memory delete = hard delete.
+- Extraction output = option C (2026-12-18): `memories` (semantic | episodic free text) + `preferences` (allowlisted key + enum value); the server writes every procedural memory's content from a template. Known cost: a preference the model files as a semantic memory is not caught by the schema → eval set must check it.
+- Hard-preference allowlist = `language` (en|ar), `responseLength` (concise|normal|detailed), `tone` (formal|casual) (`src/memory/preferences.ts`). Proposed default, not objected to.
 - Message `seq` allocated by per-conversation counter (row lock), not a Postgres sequence.
 - Send-message lifecycle: user msg + STREAMING placeholder → COMPLETED / FAILED / INTERRUPTED; disconnect aborts; startup recovers stale STREAMING.
 - Business rules enforced as DB constraints (6, see 05-data-model §2), each covered by a test. Applied migrations are never edited; add a new one.
@@ -80,6 +82,7 @@ npm run start:dev               # app → http://localhost:3000/health
 - Prisma self-relations (`supersededBy` / `supersedes`), `onDelete` choices, and why the pointer lives on the old row.
 - "Stream ended" ≠ "row final": the response closes before post-stream writes; read-your-writes needs the write inside the stream's flush (AI SDK `onEnd`), which our wrapper does not expose.
 - Token estimates without a tokenizer: estimate on the safe side (bytes, not chars, so Arabic is not undercounted), then calibrate against the provider's reported input tokens.
+- Quiz 2026-12-09 (Phases 1–3): ✅ conditional finalize, reasoning vs `maxOutputTokens`. Re-test: row-lock seq (failure is a collision/lost message, not a gap; commit order = seq order for the watermark) and token estimate (bytes, not chars: chars undercount Arabic).
 - Phase 2 lessons (covered, worth a quiz): reasoning tokens count against `maxOutputTokens`; schema validation checks shape, not meaning; repair only non-truncated output; 429 per-minute vs daily told apart by reset time; free-tier cost = requests, not dollars.
 
 ## Implementation status
@@ -104,7 +107,8 @@ npm run start:dev               # app → http://localhost:3000/health
 - Phase 3 step 4 done: `ChatService.onApplicationBootstrap` → `updateMany STREAMING → INTERRUPTED` (all users, before listen; content kept as stored, so `''`). One `WARN` line with the count, only when > 0. E2E files now run serially (`fileParallelism: false`): each file boots an app, and a boot's recovery would interrupt another file's live stream (the suite was a multi-instance deployment on one DB). E2E time 8s → 16s. 1 e2e test boots a second app over a crashed-state conversation; mutation-checked (hook unwired, wrong filter). Live: stuck row → `Recovered 1 …` logged before "application successfully started" → INTERRUPTED.
 - Phase 3 step 5 done: history in the prompt. `MessagesService.history(id, beforeSeq, 200)` loads user messages + `COMPLETED` non-empty assistant replies; `fitToBudget` (`src/conversations/history.ts`) keeps the newest whole messages while the estimate (UTF-8 bytes / 3) is ≤ 8 000 tokens, stops at the first that does not fit, drops a leading assistant reply, always keeps the new message. Log line `history=kept/loaded estTokens=` (counts only). 6 unit + 2 e2e tests; 4 mutations caught (status filter, skip vs stop, leading-assistant drop, history not sent). Live (4 requests): turn 2 recalled name + employer from turn 1; an Egyptian Arabic question got «اسمك عمر وتشتغل في شركة أكمي»; estimate 336 vs provider `in=268` (≈25% high, the safe side; `in` includes chat-template tokens).
 - Found in step 5: the SSE response ends a few ms **before** `finalize` writes the row (`@nestjs/ai`'s pipe has no hook that runs before the stream closes). Accepted: a person cannot follow up that fast. Tests now wait for the row (`settled()` in `test/chat.e2e-spec.ts`); the FAILED-partial test had been passing by timing luck.
-- **Phase 3 complete (2026-12-09):** 28 unit + 44 e2e tests green, build + lint clean. Flow diagram: [stages/phase-3-flow.md](stages/phase-3-flow.md).
+- **Phase 3 complete (2026-12-09), committed as `85befbd`:** 28 unit + 44 e2e tests green, build + lint clean. Flow diagram: [stages/phase-3-flow.md](stages/phase-3-flow.md).
+- Phase 4 step 1 done (2026-12-18): `src/memory/extraction.ts` (schema, `EXTRACTION_INSTRUCTIONS`, `buildExtractionPrompt`, `extractMemories`) + `src/memory/preferences.ts`. Transcript sent as one JSON object (`context` c-refs, `messages` m-refs, role, date, content), so content cannot pose as another message; `refs` map holds batch messages only. Key/value pairing via Zod `.refine` (mismatch → repair call). Memories written in English (assumption; language formally deferred to Phase 5). 7 unit tests, pairing check mutation-checked. `try:json` now runs the real extractor. Live (2 requests): run 1 kept the move as one semantic claim → added a "change = semantic new state + episodic event" rule → run 2 correct (works at Globex / moved in Dec 2026 / `ar` / `concise`), reasoning 754 tokens, 12.5s.
 - Live-test gotcha: Git Bash `curl -d '<arabic>'` sends `?` (codepage); send non-ASCII bodies from a UTF-8 file with `--data-binary @file`.
 - Open housekeeping: upgrade Node to 24 LTS (or ≥22.22.3) when convenient.
 - Windows PowerShell drops `--` before npm, so npm swallows `--flags` meant for scripts: bake flags into separate npm scripts (as `try:json` does).

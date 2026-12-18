@@ -1,14 +1,13 @@
-// Hands-on playground for the LLM layer until Phase 3 adds chat endpoints.
+// Hands-on playground for the LLM layer.
 // Each run spends 1 request (2 if a JSON answer needs repair) of the 50/day free cap.
 //
 //   npm run try -- "Explain idempotency in one sentence"     streamed text
-//   npm run try:json -- "I moved from Acme to Globex"        structured output (facts)
+//   npm run try:json -- "I moved from Acme to Globex"        memory extraction (one user message = m1)
 // (`--json` is baked into the try:json script: PowerShell drops `--`, so npm would eat the flag.)
 import { AiService } from '@nestjs/ai';
 import { NestFactory } from '@nestjs/core';
-import { z } from 'zod';
 import { AppModule } from '../dist/app.module.js';
-import { generateObjectWithRepair } from '../dist/llm/generate-object.js';
+import { extractMemories } from '../dist/memory/extraction.js';
 
 const args = process.argv.slice(2);
 const json = args[0] === '--json';
@@ -27,24 +26,10 @@ const elapsed = () => `${Date.now() - started}ms`;
 
 try {
   if (json) {
-    // Toy version of the Phase 4 extraction schema.
-    const schema = z.object({
-      facts: z.array(
-        z.object({
-          text: z.string().describe('One self-contained fact about the user'),
-          type: z.enum(['semantic', 'episodic', 'procedural']),
-        }),
-      ),
-    });
-    const { object, usage } = await generateObjectWithRepair(ai, {
-      instructions: 'Extract facts about the user from their message.',
-      prompt,
-      label: 'try-json',
-      schema,
-      maxOutputTokens: 2000,
-    });
-    console.log(JSON.stringify(object, null, 2));
-    console.log(`\n[${elapsed()}]`, usage);
+    const message = { id: 'try', role: 'USER', content: prompt, createdAt: new Date() };
+    const { output } = await extractMemories(ai, [], [message]);
+    console.log(JSON.stringify(output, null, 2));
+    console.log(`\n[${elapsed()}]`);
   } else {
     const stream = ai.streamText({ prompt, label: 'try', maxOutputTokens: 2000 });
     process.stdout.write(`[thinking...]\n`);
