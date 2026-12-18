@@ -1,6 +1,7 @@
 import type { AiService } from '@nestjs/ai';
 import { z } from 'zod';
 import type { MessageRole } from '../generated/prisma/enums.js';
+import { BACKGROUND_RETRY } from '../llm/ai-options.js';
 import { generateObjectWithRepair } from '../llm/generate-object.js';
 import { PREFERENCES, PREF_KEYS, PREF_VALUES, isAllowedPreference } from './preferences.js';
 
@@ -102,8 +103,7 @@ export async function extractMemories(
     schema: extractionSchema,
     label: 'extraction',
     maxOutputTokens: 4000, // reasoning tokens count against it
-    // Background job: nobody is waiting, so ride out the per-minute limit.
-    retry: { attempts: 2, backoff: { maxDelay: '65s' } },
+    retry: BACKGROUND_RETRY,
   });
   return { output: object, refs };
 }

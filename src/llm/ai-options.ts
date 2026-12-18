@@ -1,5 +1,5 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import type { AiModuleOptions, AiUsageEvent } from '@nestjs/ai';
+import type { AiCallOptions, AiModuleOptions, AiUsageEvent } from '@nestjs/ai';
 import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
@@ -50,6 +50,9 @@ export function aiOptions(
     onUsage: (event) => logger.log(formatUsage(event)),
   };
 }
+
+// Background jobs (extraction, summary): nobody is waiting, so ride out the per-minute limit.
+export const BACKGROUND_RETRY: AiCallOptions['retry'] = { attempts: 2, backoff: { maxDelay: '65s' } };
 
 // One line per model call that answered. Metadata only: never prompt or answer content.
 export function formatUsage(e: AiUsageEvent): string {
