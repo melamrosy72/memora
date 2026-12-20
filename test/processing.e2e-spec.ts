@@ -27,9 +27,9 @@ let prisma: PrismaService;
 let userId: string;
 let answer: (call: FakeModelCall) => FakeAnswer;
 const model = new FakeModel((call) => answer(call));
-// Native size (2048): the app truncates to the column's 1024. Value i of each vector = i + 1.
+// bge-m3's size (1024). Value i of each vector = i + 1.
 const vectors = (call: FakeEmbeddingModelCall) => ({
-  embeddings: call.values.map(() => Array.from({ length: 2048 }, (_, i) => i + 1)),
+  embeddings: call.values.map(() => Array.from({ length: 1024 }, (_, i) => i + 1)),
 });
 let embed: (call: FakeEmbeddingModelCall) => FakeEmbeddingAnswer = vectors;
 const embedder = new FakeEmbeddingModel((call) => embed(call));
@@ -264,8 +264,8 @@ describe('embedding pass', () => {
     expect((await runFull()).embedded).toBe(2);
     expect(embedder.calls.length - calls).toBe(1); // one request for the batch
     expect(embedder.lastCall?.values.sort()).toEqual([
-      'passage: The user lives in Riyadh.',
-      'passage: The user moved to Riyadh in December 2026.',
+      'The user lives in Riyadh.',
+      'The user moved to Riyadh in December 2026.',
     ]);
     const rows = await stored();
     expect(rows.map((r) => [r.type, r.dims])).toEqual([

@@ -9,7 +9,7 @@ import { generateObjectWithRepair } from './generate-object.js';
 
 const config = {
   get: (key: string) =>
-    ({ OPENROUTER_API_KEY: 'sk-or-test', LLM_MODEL: 'vendor/model:free' })[key],
+    ({ OPENROUTER_API_KEY: 'sk-or-test', LLM_MODEL: 'vendor/model:free', OLLAMA_URL: 'http://localhost:11434' })[key],
 } as unknown as ConfigService<Env, true>;
 
 const ok = () =>
@@ -318,22 +318,22 @@ describe('embeddings', () => {
       usage: { prompt_tokens: 7, total_tokens: 7 },
     });
 
-  it('sends one batch to the OpenRouter embeddings endpoint and returns vectors in input order', async () => {
+  it('sends one batch to the local Ollama embeddings endpoint and returns vectors in input order', async () => {
     const { ai, fetchFn } = await setup(embedded(2));
     const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
 
-    const { embeddings } = await ai.embedMany({ label: 'embedding', values: ['passage: a', 'passage: b'] });
+    const { embeddings } = await ai.embedMany({ label: 'embedding', values: ['a memory', 'another memory'] });
 
     expect(embeddings).toEqual([
       [0, 1],
       [1, 1],
     ]);
     const [url, init] = fetchFn.mock.calls[0];
-    expect(url).toBe('https://openrouter.ai/api/v1/embeddings');
-    expect(JSON.parse(init?.body as string)).toMatchObject({ model: EMBEDDING_MODEL, input: ['passage: a', 'passage: b'] });
+    expect(url).toBe('http://localhost:11434/v1/embeddings');
+    expect(JSON.parse(init?.body as string)).toMatchObject({ model: EMBEDDING_MODEL, input: ['a memory', 'another memory'] });
     // Metadata only: never the input text.
     expect(log).toHaveBeenCalledWith(expect.stringMatching(/^call=embedding model=\S+ inputs=2 tokens=7 attempts=1 \d+ms$/));
-    expect(log.mock.calls.flat().join(' ')).not.toContain('passage: a');
+    expect(log.mock.calls.flat().join(' ')).not.toContain('a memory');
     log.mockRestore();
   });
 });

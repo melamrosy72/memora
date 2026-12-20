@@ -34,4 +34,4 @@ Phase 2 needs one LLM provider for chat (streaming), extraction (structured outp
 - Negative: free models appear and disappear; `LLM_MODEL` may need updating.
 - **Privacy (confirmed by the user):** until the Phase 8 privacy review, Memora runs on fake / non-sensitive conversations only. Real personal data requires switching to a ZDR-capable paid route (option B or C).
 - The default model is a reasoning model: reasoning tokens count toward `maxOutputTokens`. Smoke test: limit 20 → empty text, `finishReason: 'length'`, 20/20 tokens spent on reasoning.
-- Embeddings model: [ADR-008](ADR-008-embedding-model.md) (`nemotron-3.5-embed-1b:free`, 1024 dims).
+- Embeddings model: [ADR-008](ADR-008-embedding-model.md) (`bge-m3` on local Ollama, 1024 dims). Embeddings do not go through OpenRouter.

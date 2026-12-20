@@ -65,11 +65,12 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 **Done when:** chat → run batch → correct memories with sources, including after a simulated crash and retry.
 
 ## Phase 5 · Embeddings & Retrieval
-- [x] Embedding model + dimension + memory language (ADR-008: `nemotron-3.5-embed-1b:free`, 1024, English)
+- [x] Embedding model + dimension + memory language (ADR-008: `bge-m3` on local Ollama, 1024, English; first chose free nemotron, its host was down a day)
 - [x] Migration: `embedding` column + partial HNSW index on `ACTIVE`
 - [x] Embed in batch: own pass after the commits + backfill of NULL vectors (spec §3 step 4); real-model check pending: free host down on 2026-12-20
 - [x] Single retrieval method (user, active, non-procedural, top-k, threshold) + superseded-never-returned test
-- [ ] **→** Small hand-written eval set; measure recall@k (also: calibrate k + threshold, compare 1024 vs 2048 dims)
+- [x] Small hand-written eval set; recall@5 99% (Arabic/Egyptian 100%), `npm run eval:retrieval`; k = 5, threshold 0.40
+- [ ] **→** `stages/phase-5-flow.md`
 
 ## Phase 6 · Context Injection — loop closes
 - [ ] Prompt assembler: base + rendered prefs + memory rules + nonce'd memory block

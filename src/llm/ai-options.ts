@@ -8,9 +8,9 @@ import type { Env } from '../config/env.js';
 const PROVIDER = 'openrouter';
 const logger = new Logger('Llm');
 
-// ADR-008. Changing it means re-embedding every memory (vectors of different models are not
-// comparable), so it is a constant, not config: set every `embedding` to NULL in the same change.
-export const EMBEDDING_MODEL = 'nvidia/nemotron-3.5-embed-1b:free';
+// ADR-008: local Ollama. Changing it means re-embedding every memory (vectors of different models are
+// not comparable), so it is a constant, not config: set every `embedding` to NULL in the same change.
+export const EMBEDDING_MODEL = 'bge-m3';
 
 // OpenRouter through its OpenAI-compatible API (ADR-006).
 // `fetchFn` is the HTTP layer; tests pass a fake one.
@@ -26,6 +26,13 @@ export function aiOptions(
     supportsStructuredOutputs: true, // send json_schema (strict), not json_object
     fetch: withRateLimitReset(fetchFn),
   });
+  // Embeddings stay on the machine (ADR-008). Ollama's OpenAI-compatible API ignores the key.
+  const ollama = createOpenAICompatible({
+    name: 'ollama',
+    baseURL: `${config.get('OLLAMA_URL', { infer: true })}/v1`,
+    apiKey: 'ollama',
+    fetch: fetchFn,
+  });
 
   return {
     models: {
@@ -38,9 +45,8 @@ export function aiOptions(
         },
       },
     },
-    // Full 2048-dim vectors; src/memory/embedding.ts truncates to the column's 1024.
-    embeddingModels: { default: openrouter.embeddingModel(EMBEDDING_MODEL) },
-    // Same budget as language calls: every request counts against the free cap.
+    embeddingModels: { default: ollama.embeddingModel(EMBEDDING_MODEL) },
+    // Local and uncapped, but the first call after Ollama starts loads the model (seconds).
     embeddingDefaults: { timeout: '60s', retry: { attempts: 2, backoff: { maxDelay: '10s' } } },
     onEmbeddingUsage: (e) =>
       logger.log(

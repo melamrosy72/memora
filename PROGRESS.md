@@ -1,12 +1,12 @@
 # Memora — Progress
 
 **Phase:** 5 — Embeddings & Retrieval ([BOARD](BOARD.md))
-**Last session:** 2026-12-20. Phase 4 done (extraction, validator, summary, batch run, `GET /memories`, BullMQ daily schedule; done-when check passed with a real model and a `kill -9` mid-run). Phase 5 steps 1–4 done (ADR-008, migration, embedding pass, retrieval; real-model check pending). Branch `feat/phase-5-embeddings`.
+**Last session:** 2026-12-21. Phase 4 done (extraction, validator, summary, batch run, `GET /memories`, BullMQ daily schedule; done-when check passed with a real model and a `kill -9` mid-run). Phase 5 steps 1–5 done (recall@5 99%, k = 5, threshold 0.40); flow doc left. Embeddings moved to local Ollama `bge-m3` (2026-12-21). Branch `feat/phase-5-embeddings`.
 
 ## ▶ Resume here
 
-**Next action:** Phase 5 step 5: small hand-written eval set (incl. Arabic queries against English memories) → recall@k; calibrate `RETRIEVAL_K` / `MIN_SIMILARITY`; compare first-1024 vs full 2048 dims (halfvec) on the same set. Needs the real embedding model: check the free host first.
-**Pending real-model check (step 3):** the free embedding host (Nvidia) was down all of 2026-12-20. When `GET https://openrouter.ai/api/v1/models/nvidia/nemotron-3.5-embed-1b:free/endpoints` shows uptime > 0: (1) `GET /api/v1/key` → note `free_model_daily_requests.used`; (2) `POST /processing/run` → expect `embedded` > 0 (backfills existing memories); (3) key again → do embeddings count against the 50/day cap?; (4) probe Arabic query → English memory similarity (scratch script, 1 request).
+**Next action:** `stages/phase-5-flow.md` (Phase 5 functionally done: embeddings on local Ollama, retrieval k = 5 / threshold 0.40, recall@5 99%). Then Phase 6: prompt assembler (context injection).
+**Embeddings run on local Ollama** (ADR-008): start Ollama before `npm run start:dev` / the batch; `ollama pull bge-m3` once. Real-model check done 2026-12-21: dev memories backfilled (1024 dims, norm 1), eval recall@5 99%.
 
 **Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.
 
@@ -24,6 +24,7 @@
 
 ```
 docker compose up -d --wait     # Postgres + Redis
+# Ollama running (tray app) with bge-m3 pulled: embeddings
 npm run start:dev               # app → http://localhost:3000/health
 ```
 
@@ -55,7 +56,7 @@ npm run start:dev               # app → http://localhost:3000/health
 - Batch failure handling = option C (2026-12-18): each conversation is its own unit; a failure is logged and the run continues, except a 429 that outlived the retries (daily cap), which stops the run (`notRun` for the rest). Rule: local failure → continue, global failure → stop.
 - Hard-preference allowlist = `language` (en|ar), `responseLength` (concise|normal|detailed), `tone` (formal|casual) (`src/memory/preferences.ts`). Proposed default, not objected to.
 - Daily batch = BullMQ job scheduler (2026-12-20, ADR-007): manual and scheduled runs share one queue (concurrency 1); `attempts: 1`; missed runs collapse into one run when the app starts. Redis with AOF + noeviction.
-- Embeddings = OpenRouter `nvidia/nemotron-3.5-embed-1b:free` (2026-12-20, ADR-008, user's choice over recommended C/A): first 1024 of 2048 dims, L2-normalized client-side; `passage:` / `query:` prefixes; cosine; memories in English. Its only host was down on day one: fallback = paid twin or Ollama, same `vector(1024)`.
+- Embeddings = `bge-m3` on local Ollama (2026-12-21, ADR-008; user first chose free nemotron on OpenRouter, whose only host was down a day): 1024 dims native, L2-normalized, no prefixes, cosine; memories in English. Chat/extraction stay on OpenRouter. Retrieval k = 5 (user), threshold 0.40 (user, from the eval).
 - Message `seq` allocated by per-conversation counter (row lock), not a Postgres sequence.
 - Send-message lifecycle: user msg + STREAMING placeholder → COMPLETED / FAILED / INTERRUPTED; disconnect aborts; startup recovers stale STREAMING.
 - Business rules enforced as DB constraints (6, see 05-data-model §2), each covered by a test. Applied migrations are never edited; add a new one.

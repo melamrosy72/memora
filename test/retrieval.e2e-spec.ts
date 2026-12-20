@@ -16,8 +16,8 @@ let retrieval: RetrievalService;
 let userId: string;
 let otherUserId: string;
 
-// 2048 values like the real model; only the first few are non-zero.
-const dir = (...head: number[]) => [...head, ...Array<number>(2048 - head.length).fill(0)];
+// 1024 values like bge-m3; only the first few are non-zero.
+const dir = (...head: number[]) => [...head, ...Array<number>(1024 - head.length).fill(0)];
 const embedder = new FakeEmbeddingModel((call) => ({ embeddings: call.values.map(() => dir(1)) }));
 
 type Seed = { content: string; vector?: number[]; owner?: string; status?: 'ACTIVE' | 'SUPERSEDED'; supersededById?: string };
@@ -70,10 +70,10 @@ afterAll(async () => {
 });
 
 describe('RetrievalService.retrieve', () => {
-  it('embeds the query with the "query: " prefix and returns active memories, closest first', async () => {
+  it('embeds the query as written and returns active memories, closest first', async () => {
     const found = await retrieval.retrieve('Where do I live?');
 
-    expect(embedder.lastCall?.values).toEqual(['query: Where do I live?']);
+    expect(embedder.lastCall?.values).toEqual(['Where do I live?']);
     expect(found.map((m) => [m.id, m.type, m.content])).toEqual([
       [riyadh, 'SEMANTIC', 'The user lives in Riyadh.'],
       [globex, 'SEMANTIC', 'The user works at Globex.'],

@@ -13,6 +13,7 @@ describe('envSchema', () => {
     expect(envSchema.parse(base)).toEqual({
       PORT: 3000,
       LOG_LEVEL: 'log',
+      OLLAMA_URL: 'http://localhost:11434',
       REDIS_HOST: 'localhost',
       REDIS_PORT: 6379,
       BULLMQ_PREFIX: 'memora',

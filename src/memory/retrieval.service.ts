@@ -14,9 +14,11 @@ export interface RetrievedMemory {
   similarity: number; // cosine, 1 = same direction
 }
 
-// ponytail: placeholders until the Phase 5 eval set calibrates them against the real model.
+// Calibrated 2026-12-21 on eval/retrieval-set.json with bge-m3 (ADR-008): recall@5 99%. bge-m3 scores
+// unrelated memories above 0.4, recall falls at 0.50; 0.40 keeps a margin below that cliff. Re-run
+// `npm run eval:retrieval` when the model or the memory style changes.
 export const RETRIEVAL_K = 5;
-export const MIN_SIMILARITY = 0.3;
+export const MIN_SIMILARITY = 0.4;
 
 @Injectable()
 export class RetrievalService {
@@ -32,7 +34,7 @@ export class RetrievalService {
   // - type <> 'PROCEDURAL': preferences are rendered by key as trusted text, never retrieved as data (ADR-005).
   // - embedding IS NOT NULL: not embedded yet = not retrievable yet (NULLs would sort last, not drop out).
   async retrieve(query: string, k = RETRIEVAL_K, minSimilarity = MIN_SIMILARITY): Promise<RetrievedMemory[]> {
-    const { embedding } = await this.ai.embed({ label: 'query-embedding', value: `query: ${query}` });
+    const { embedding } = await this.ai.embed({ label: 'query-embedding', value: query });
     const q = toSql(toVector(embedding));
     // Plain ORDER BY distance LIMIT k (the shape HNSW serves); the threshold is applied after.
     const rows = await this.prisma.$queryRaw<RetrievedMemory[]>`

@@ -23,7 +23,8 @@
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "try": "nest build && node scripts/try-llm.mjs",
-    "try:json": "nest build && node scripts/try-llm.mjs --json"
+    "try:json": "nest build && node scripts/try-llm.mjs --json",
+    "eval:retrieval": "nest build && node scripts/eval-retrieval.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.100",

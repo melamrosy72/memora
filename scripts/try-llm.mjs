@@ -4,10 +4,13 @@
 //   npm run try -- "Explain idempotency in one sentence"     streamed text
 //   npm run try:json -- "I moved from Acme to Globex"        memory extraction (one user message = m1)
 // (`--json` is baked into the try:json script: PowerShell drops `--`, so npm would eat the flag.)
-import { AiService } from '@nestjs/ai';
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from '../dist/app.module.js';
-import { extractMemories } from '../dist/memory/extraction.js';
+// Before AppModule loads: a script must not start a worker on the dev queue or touch its schedule.
+process.env.BULLMQ_PREFIX = 'memora-script';
+process.env.PROCESSING_CRON = 'off';
+const { AiService } = await import('@nestjs/ai');
+const { NestFactory } = await import('@nestjs/core');
+const { AppModule } = await import('../dist/app.module.js');
+const { extractMemories } = await import('../dist/memory/extraction.js');
 
 const args = process.argv.slice(2);
 const json = args[0] === '--json';

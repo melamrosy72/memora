@@ -14,6 +14,8 @@ export const envSchema = z.object({
   OPENROUTER_API_KEY: z.string().min(1),
   // OpenRouter model id. Must support `structured_outputs` (see ADR-006).
   LLM_MODEL: z.string().min(1),
+  // Local Ollama serving the embedding model (ADR-008).
+  OLLAMA_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:11434'),
   // BullMQ backend (compose.yaml).
   REDIS_HOST: z.string().min(1).default('localhost'),
   REDIS_PORT: z.coerce.number().int().min(1).max(65535).default(6379),

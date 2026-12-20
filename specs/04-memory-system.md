@@ -64,7 +64,7 @@ Rules:
 4. Required test: a superseded memory is never returned by retrieval.
 5. The user can reactivate a superseded memory (undo a wrong `UPDATE`).
 
-**Retrieval (Phase 5 step 4):** `RetrievalService.retrieve(query, k = 5, minSimilarity = 0.3)` in `src/memory/retrieval.service.ts` is that one method. It embeds `query: <text>`, then `WHERE userId AND status = 'ACTIVE' AND type <> 'PROCEDURAL' AND embedding IS NOT NULL ORDER BY embedding <=> q LIMIT k`, then drops results under the threshold. Procedural memories are excluded because they are rendered by key as trusted text (ADR-005). `k` and the threshold are placeholders until the eval set calibrates them. Known limit: HNSW filters `userId` / `type` after the index scan, so with many filtered-out rows it can return fewer than `k`; irrelevant for one user, revisit with pgvector iterative scans (`hnsw.iterative_scan`) if multi-user.
+**Retrieval (Phase 5 step 4):** `RetrievalService.retrieve(query, k = 5, minSimilarity = 0.4)` in `src/memory/retrieval.service.ts` is that one method. It embeds the query text as written (bge-m3: no prefixes), then `WHERE userId AND status = 'ACTIVE' AND type <> 'PROCEDURAL' AND embedding IS NOT NULL ORDER BY embedding <=> q LIMIT k`, then drops results under the threshold. Procedural memories are excluded because they are rendered by key as trusted text (ADR-005). `k` = 5 and threshold = 0.40 were set from the eval (ADR-008 evidence): recall@5 99%; recall drops at 0.50. Known limit: HNSW filters `userId` / `type` after the index scan, so with many filtered-out rows it can return fewer than `k`; irrelevant for one user, revisit with pgvector iterative scans (`hnsw.iterative_scan`) if multi-user.
 
 **User-initiated delete — Confirmed:** **hard delete** ("forget" means gone). Source links cascade. Memories it superseded keep `status = superseded` with `supersededById` set to null (they are not reactivated). No undo for user deletes in the MVP.
 
@@ -84,7 +84,7 @@ Rules:
    - insert memories + source links, apply supersedes, upsert conversation summary;
    - `UPDATE conversation SET processedUpTo = M WHERE id = :id AND processedUpTo = W`;
    - if 0 rows updated → rollback (another run already committed this range).
-4. **Embedding pass**, once per run after all conversations (skipped when the run stopped on a rate limit): up to 256 non-procedural memories with `embedding IS NULL`, one `embedMany` call (`passage: ` prefix, ADR-008), then `UPDATE … SET embedding WHERE id AND embedding IS NULL`. A failure is logged; the rows stay NULL and the next run retries. Changed 2026-12-20 from "embed before the commit": the free embedding host can be down for hours, and memories must not be lost or re-extracted because of it. Phase 7's conflict check will embed candidates before the commit and can store those vectors directly.
+4. **Embedding pass**, once per run after all conversations (skipped when the run stopped on a rate limit): up to 256 non-procedural memories with `embedding IS NULL`, one `embedMany` call to local Ollama (`bge-m3`, ADR-008), then `UPDATE … SET embedding WHERE id AND embedding IS NULL`. A failure is logged; the rows stay NULL and the next run retries. Changed 2026-12-20 from "embed before the commit": the embedding provider can be down for hours (the free OpenRouter host was, for a day; Ollama can be stopped), and memories must not be lost or re-extracted because of it. Phase 7's conflict check will embed candidates before the commit and can store those vectors directly.
 
 ### Guarantees
 
