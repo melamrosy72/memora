@@ -9,7 +9,7 @@ Decisions, knowledge gaps and status notes live in [PROGRESS.md](PROGRESS.md).
 | 1 · Foundation | ✅ Done | ~2–3h |
 | 2 · LLM Integration | ✅ Done | ~3–4h |
 | 3 · Conversations | ✅ Done | ~3–4h |
-| 4 · Memory Extraction | 🔄 3/5 | ~1–2 days |
+| 4 · Memory Extraction | 🔄 4/5 | ~1–2 days |
 | 5 · Embeddings & Retrieval | ⏳ Todo | ~1 day |
 | 6 · Context Injection | ⏳ Todo | ~0.5–1 day |
 | 7 · Lifecycle & Quality | ⏳ Todo | ~1–2 days |
@@ -58,8 +58,8 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 - [x] Extraction prompt + output schema (`m1` refs)
 - [x] Validator: refs exist, user role, in `(W, M]`, enum preferences
 - [x] Summary generation
-- [ ] **→** Batch run: watermark + atomic commit + optimistic check; `POST /processing/run`
-- [ ] `GET /memories` for inspection; scheduling (decide BullMQ vs `@nestjs/schedule`)
+- [x] Batch run: watermark + atomic commit + optimistic check; `POST /processing/run`
+- [ ] **→** `GET /memories` for inspection; scheduling (decide BullMQ vs `@nestjs/schedule`)
 
 **Done when:** chat → run batch → correct memories with sources, including after a simulated crash and retry.
 
@@ -80,7 +80,7 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 
 ## Phase 7 · Lifecycle & Quality
 - [ ] Conflict pipeline: top-k similar → LLM `ADD / UPDATE / NOOP`
-- [ ] Procedural same-key supersede
+- [x] Procedural same-key supersede (done early in Phase 4 step 4: the unique index requires it)
 - [ ] Delete, restore (swap), `GET /memories/:id` with sources
 - [ ] Extraction-quality and dedupe eval sets
 - [ ] Deferred items only where data justifies (pre-filter, chunking, importance policy)

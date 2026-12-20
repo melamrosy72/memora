@@ -6,6 +6,7 @@ import { envSchema } from './config/env.js';
 import { HealthController } from './health/health.controller.js';
 import { ConversationsModule } from './conversations/conversations.module.js';
 import { aiOptions } from './llm/ai-options.js';
+import { MemoryModule } from './memory/memory.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { UserModule } from './user/user.module.js';
 
@@ -16,6 +17,7 @@ import { UserModule } from './user/user.module.js';
     PrismaModule,
     UserModule,
     ConversationsModule,
+    MemoryModule,
   ],
   controllers: [HealthController],
   // APP_PIPE (not useGlobalPipes in main.ts) so e2e tests that skip main.ts validate too.

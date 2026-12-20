@@ -1,11 +1,11 @@
 # Memora — Progress
 
 **Phase:** 4 — Memory Extraction ([BOARD](BOARD.md))
-**Last session:** 2026-12-18. Phase 4 steps 1–3 done (extraction prompt + schema, validator, summary). Branch `feat/phase-4-memory-extraction`.
+**Last session:** 2026-12-18. Phase 4 steps 1–4 done (extraction, validator, summary, batch run + `POST /processing/run`). Branch `feat/phase-4-memory-extraction`.
 
 ## ▶ Resume here
 
-**Next action:** Phase 4 step 4: batch run (ADR-004): read `W`, load `(W, M]` + ~10 context messages before `W` → `extractMemories` → `validateExtraction` → `summarizeConversation` (all outside a transaction) → one transaction: insert memories + sources, upsert summary, `processedUpTo = M WHERE processedUpTo = W` (0 rows → rollback). `POST /processing/run`. Log `rejected` counts. Open Phase 4 deferred item: chunking for conversations over the extraction budget.
+**Next action:** Phase 4 step 5: `GET /memories` for inspection + decide scheduling (BullMQ vs `@nestjs/schedule`) for the daily run. Then Phase 4 "done when" check and `stages/phase-4-flow.md`.
 
 **Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.
 
@@ -52,6 +52,7 @@ npm run start:dev               # app → http://localhost:3000/health
 - Prompt layout confirmed; per-request random memory tag + `<`/`>` escaping as hardening.
 - User-initiated memory delete = hard delete.
 - Extraction output = option C (2026-12-18): `memories` (semantic | episodic free text) + `preferences` (allowlisted key + enum value); the server writes every procedural memory's content from a template. Known cost: a preference the model files as a semantic memory is not caught by the schema → eval set must check it.
+- Batch failure handling = option C (2026-12-18): each conversation is its own unit; a failure is logged and the run continues, except a 429 that outlived the retries (daily cap), which stops the run (`notRun` for the rest). Rule: local failure → continue, global failure → stop.
 - Hard-preference allowlist = `language` (en|ar), `responseLength` (concise|normal|detailed), `tone` (formal|casual) (`src/memory/preferences.ts`). Proposed default, not objected to.
 - Message `seq` allocated by per-conversation counter (row lock), not a Postgres sequence.
 - Send-message lifecycle: user msg + STREAMING placeholder → COMPLETED / FAILED / INTERRUPTED; disconnect aborts; startup recovers stale STREAMING.
@@ -69,6 +70,8 @@ npm run start:dev               # app → http://localhost:3000/health
 | Generation that keeps running after the tab closes (ChatGPT style): relay + 409 while generating + stop endpoint. Re-confirmed 2026-12-08: keep abort on disconnect | Answers get lost to closed tabs in practice |
 | Daily request counter vs the 50/day cap (OpenRouter `GET /api/v1/key` → `free_model_daily_requests`) | Cap hit during Phase 4/7 eval work |
 | Hide reasoning from the browser (decision A confirmed, see Resume here) | You ask for it |
+| Poison-pill conversation (fails on every run, burns 2–4 requests each time): failure counter column + skip after N | Logs show the same conversation failing across runs |
+| Two concurrent runs on different conversations setting the same preference key → unique violation → one conversation fails (retried next run) | Scheduled + manual runs overlap in practice |
 | Confirm real 429 headers (`X-RateLimit-Reset` unit, `Retry-After` presence) | First real 429 is seen |
 
 ## Knowledge gaps to cover
@@ -111,6 +114,7 @@ npm run start:dev               # app → http://localhost:3000/health
 - Phase 4 step 1 done (2026-12-18): `src/memory/extraction.ts` (schema, `EXTRACTION_INSTRUCTIONS`, `buildExtractionPrompt`, `extractMemories`) + `src/memory/preferences.ts`. Transcript sent as one JSON object (`context` c-refs, `messages` m-refs, role, date, content), so content cannot pose as another message; `refs` map holds batch messages only. Key/value pairing via Zod `.refine` (mismatch → repair call). Memories written in English (assumption; language formally deferred to Phase 5). 7 unit tests, pairing check mutation-checked. `try:json` now runs the real extractor. Live (2 requests): run 1 kept the move as one semantic claim → added a "change = semantic new state + episodic event" rule → run 2 correct (works at Globex / moved in Dec 2026 / `ar` / `concise`), reasoning 754 tokens, 12.5s.
 - Phase 4 step 2 done (2026-12-18): `validateExtraction(output, refs)` (`src/memory/validate.ts`) → `{ memories: MemoryCandidate[], rejected: counts }`. One bad source (unknown/context ref, assistant message) rejects the whole item (spec rule, not just the ref); content trimmed, blank or > 500 chars rejected; preferences → `PROCEDURAL` candidates with template content, importance 5; same key twice → latest source wins. No repair call for rejects (costs a request; add if logs show frequent drops). 11 unit tests; 5 mutations caught (no role check, strip-ref-only, first/last-in-list wins, no length cap).
 - Phase 4 step 3 done (2026-12-18): `summarizeConversation(ai, messages)` (`src/memory/summary.ts`): `generateText`, `label: 'summary'`, same JSON transcript as extraction, 1–3 sentences / ≤ 60 words, addresses the user as "you", user's language (assumption). Over 24k estimated tokens → newest messages only (`fitToBudget`, ponytail). Empty or truncated answer throws, so the batch never commits a broken summary. `BACKGROUND_RETRY` (`src/llm/ai-options.ts`) shared by extraction + summary. 4 unit tests (fake `generateText`). Live (1 request): 5-message JSONB conversation → 3 sentences, 37 words, correct outcome (GIN `jsonb_path_ops`, 2s → 15ms), 6.7s, reasoning 487 tokens.
+- Phase 4 step 4 done (2026-12-18): `ProcessingService.run()` (`src/memory/processing.service.ts`) + `POST /processing/run` (200, waits, per-conversation report: `processed | waiting | concurrent | failed | notRun`, range, memories, rejected counts). Per conversation: range after W stops before a STREAMING row and at the 16k-token extraction budget (oldest first; rest next run) → M; batch/context/summary inputs all come from `MessagesService.history` (same filter as chat; its select now includes id/seq/createdAt); no user message in range → watermark only, no LLM calls. Commit: raw-SQL watermark+summary update first (locks the row, leaves `updatedAt` alone; 0 rows → `concurrent`), then memories + sources; procedural same key → old row SUPERSEDED + `supersededById`, same value → no-op. Logs: counts and error class only. 9 e2e tests (fake model, own user); 7 mutations caught (optimistic check, rate-limit stop, STREAMING cut, LLM without user message, supersede order, restated value, budget split). Live (4 requests, 28s): 2 pending Phase 3 conversations → 0 memories for "say hello in five words", 2 for the other ("name is Mahmoud" imp 5, "loves chess" imp 3, both sourced to seq 5 USER), 2 summaries.
 - Live-test gotcha: Git Bash `curl -d '<arabic>'` sends `?` (codepage); send non-ASCII bodies from a UTF-8 file with `--data-binary @file`.
 - Open housekeeping: upgrade Node to 24 LTS (or ≥22.22.3) when convenient.
 - Windows PowerShell drops `--` before npm, so npm swallows `--flags` meant for scripts: bake flags into separate npm scripts (as `try:json` does).

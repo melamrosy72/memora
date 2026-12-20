@@ -38,7 +38,8 @@ export class MessagesService {
     });
   }
 
-  // Prompt history before `beforeSeq`, oldest first (03-architecture §2.1 rule 2): every user message,
+  // Prompt history before `beforeSeq`, oldest first (03-architecture §2.1 rule 2). Also what the memory
+  // batch reads (extraction context and batch, summary), so chat and memory see the same messages: every user message,
   // but only COMPLETED, non-empty assistant replies (a FAILED / INTERRUPTED / empty reply is not part of
   // the conversation the model should continue). Newest `limit` rows only: the token budget trims further.
   async history(conversationId: string, beforeSeq: number, limit: number) {
@@ -51,7 +52,7 @@ export class MessagesService {
       },
       orderBy: { seq: 'desc' },
       take: limit,
-      select: { role: true, content: true },
+      select: { id: true, seq: true, role: true, content: true, createdAt: true },
     });
     return rows.reverse();
   }
