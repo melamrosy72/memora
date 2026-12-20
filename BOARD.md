@@ -68,8 +68,8 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 - [x] Embedding model + dimension + memory language (ADR-008: `nemotron-3.5-embed-1b:free`, 1024, English)
 - [x] Migration: `embedding` column + partial HNSW index on `ACTIVE`
 - [x] Embed in batch: own pass after the commits + backfill of NULL vectors (spec §3 step 4); real-model check pending: free host down on 2026-12-20
-- [ ] **→** Single retrieval method (user, active, top-k, threshold) + superseded-never-returned test
-- [ ] Small hand-written eval set; measure recall@k
+- [x] Single retrieval method (user, active, non-procedural, top-k, threshold) + superseded-never-returned test
+- [ ] **→** Small hand-written eval set; measure recall@k (also: calibrate k + threshold, compare 1024 vs 2048 dims)
 
 ## Phase 6 · Context Injection — loop closes
 - [ ] Prompt assembler: base + rendered prefs + memory rules + nonce'd memory block

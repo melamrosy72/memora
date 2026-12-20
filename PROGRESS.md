@@ -1,11 +1,11 @@
 # Memora — Progress
 
 **Phase:** 5 — Embeddings & Retrieval ([BOARD](BOARD.md))
-**Last session:** 2026-12-20. Phase 4 done (extraction, validator, summary, batch run, `GET /memories`, BullMQ daily schedule; done-when check passed with a real model and a `kill -9` mid-run). Phase 5 steps 1–3 done (ADR-008, migration, embedding pass; real-model check pending). Branch `feat/phase-5-embeddings`.
+**Last session:** 2026-12-20. Phase 4 done (extraction, validator, summary, batch run, `GET /memories`, BullMQ daily schedule; done-when check passed with a real model and a `kill -9` mid-run). Phase 5 steps 1–4 done (ADR-008, migration, embedding pass, retrieval; real-model check pending). Branch `feat/phase-5-embeddings`.
 
 ## ▶ Resume here
 
-**Next action:** Phase 5 step 4: single retrieval method (user, ACTIVE, non-procedural, top-k, threshold) + superseded-never-returned test.
+**Next action:** Phase 5 step 5: small hand-written eval set (incl. Arabic queries against English memories) → recall@k; calibrate `RETRIEVAL_K` / `MIN_SIMILARITY`; compare first-1024 vs full 2048 dims (halfvec) on the same set. Needs the real embedding model: check the free host first.
 **Pending real-model check (step 3):** the free embedding host (Nvidia) was down all of 2026-12-20. When `GET https://openrouter.ai/api/v1/models/nvidia/nemotron-3.5-embed-1b:free/endpoints` shows uptime > 0: (1) `GET /api/v1/key` → note `free_model_daily_requests.used`; (2) `POST /processing/run` → expect `embedded` > 0 (backfills existing memories); (3) key again → do embeddings count against the 50/day cap?; (4) probe Arabic query → English memory similarity (scratch script, 1 request).
 
 **Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.

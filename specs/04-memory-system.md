@@ -64,6 +64,8 @@ Rules:
 4. Required test: a superseded memory is never returned by retrieval.
 5. The user can reactivate a superseded memory (undo a wrong `UPDATE`).
 
+**Retrieval (Phase 5 step 4):** `RetrievalService.retrieve(query, k = 5, minSimilarity = 0.3)` in `src/memory/retrieval.service.ts` is that one method. It embeds `query: <text>`, then `WHERE userId AND status = 'ACTIVE' AND type <> 'PROCEDURAL' AND embedding IS NOT NULL ORDER BY embedding <=> q LIMIT k`, then drops results under the threshold. Procedural memories are excluded because they are rendered by key as trusted text (ADR-005). `k` and the threshold are placeholders until the eval set calibrates them. Known limit: HNSW filters `userId` / `type` after the index scan, so with many filtered-out rows it can return fewer than `k`; irrelevant for one user, revisit with pgvector iterative scans (`hnsw.iterative_scan`) if multi-user.
+
 **User-initiated delete — Confirmed:** **hard delete** ("forget" means gone). Source links cascade. Memories it superseded keep `status = superseded` with `supersededById` set to null (they are not reactivated). No undo for user deletes in the MVP.
 
 ---
