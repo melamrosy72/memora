@@ -26,7 +26,7 @@ History: on 2026-12-20 the user chose **B** (the assistant had recommended C, th
 2. **No prefixes**: bge-m3 needs no query instructions (model card).
 3. **Memory language: English**, whatever language the user wrote in (already in the extraction prompt). Proposed default, not objected to. Reason: the Phase 7 conflict check compares memories with each other; same-language statements compare best. Cross-lingual retrieval measured below.
 4. **Similarity: cosine** (`vector_cosine_ops`, `<=>`).
-5. **Retrieval: k = 5, threshold 0.40** (user's choice from the table below, 2026-12-21). With k capped at 5, noise costs a few short sentences; a missed memory defeats the purpose, and 0.40 keeps a margin below the recall cliff at 0.50.
+5. **Retrieval: k = 3, threshold 0.40** (user's choices from the tables below, 2026-12-21; k was 5 first). recall@3 equals recall@5 on the eval with less prompt noise. The threshold keeps a margin below the recall cliff at 0.50 but barely filters, so k is the real limit: at most 3 memories per prompt. Re-run the eval as the store grows; recall@3 should degrade before recall@5.
 
 ## Evidence (2026-12-21, `npm run eval:retrieval`, 20 memories, 27 queries)
 

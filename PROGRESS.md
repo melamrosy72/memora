@@ -1,11 +1,11 @@
 # Memora — Progress
 
-**Phase:** 5 — Embeddings & Retrieval ([BOARD](BOARD.md))
-**Last session:** 2026-12-21. Phase 4 done (extraction, validator, summary, batch run, `GET /memories`, BullMQ daily schedule; done-when check passed with a real model and a `kill -9` mid-run). Phase 5 steps 1–5 done (recall@5 99%, k = 5, threshold 0.40); flow doc left. Embeddings moved to local Ollama `bge-m3` (2026-12-21). Branch `feat/phase-5-embeddings`.
+**Phase:** 5 — Embeddings & Retrieval, done; Phase 6 next ([BOARD](BOARD.md))
+**Last session:** 2026-12-21. Phase 4 done (extraction, validator, summary, batch run, `GET /memories`, BullMQ daily schedule; done-when check passed with a real model and a `kill -9` mid-run). Phase 5 done (recall@3 99%, k = 3, threshold 0.40; flow doc written). Embeddings moved to local Ollama `bge-m3` (2026-12-21). Branch `feat/phase-5-embeddings`.
 
 ## ▶ Resume here
 
-**Next action:** `stages/phase-5-flow.md` (Phase 5 functionally done: embeddings on local Ollama, retrieval k = 5 / threshold 0.40, recall@5 99%). Then Phase 6: prompt assembler (context injection).
+**Next action:** Phase 6 step 1: prompt assembler (base instructions + rendered hard preferences + memory-block rules + nonce'd JSON memory block from `RetrievalService`, 03-architecture §1.2). Carry-overs: keep bge-m3 loaded (Ollama `keep_alive`, ~30 s cold start); MemoryModule already imports ConversationsModule, so ChatService using RetrievalService needs a module-boundary decision. Phase 5 flow: [stages/phase-5-flow.md](stages/phase-5-flow.md).
 **Embeddings run on local Ollama** (ADR-008): start Ollama before `npm run start:dev` / the batch; `ollama pull bge-m3` once. Real-model check done 2026-12-21: dev memories backfilled (1024 dims, norm 1), eval recall@5 99%.
 
 **Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.
@@ -56,7 +56,7 @@ npm run start:dev               # app → http://localhost:3000/health
 - Batch failure handling = option C (2026-12-18): each conversation is its own unit; a failure is logged and the run continues, except a 429 that outlived the retries (daily cap), which stops the run (`notRun` for the rest). Rule: local failure → continue, global failure → stop.
 - Hard-preference allowlist = `language` (en|ar), `responseLength` (concise|normal|detailed), `tone` (formal|casual) (`src/memory/preferences.ts`). Proposed default, not objected to.
 - Daily batch = BullMQ job scheduler (2026-12-20, ADR-007): manual and scheduled runs share one queue (concurrency 1); `attempts: 1`; missed runs collapse into one run when the app starts. Redis with AOF + noeviction.
-- Embeddings = `bge-m3` on local Ollama (2026-12-21, ADR-008; user first chose free nemotron on OpenRouter, whose only host was down a day): 1024 dims native, L2-normalized, no prefixes, cosine; memories in English. Chat/extraction stay on OpenRouter. Retrieval k = 5 (user), threshold 0.40 (user, from the eval).
+- Embeddings = `bge-m3` on local Ollama (2026-12-21, ADR-008; user first chose free nemotron on OpenRouter, whose only host was down a day): 1024 dims native, L2-normalized, no prefixes, cosine; memories in English. Chat/extraction stay on OpenRouter. Retrieval k = 3 (user; 8 → 5 → 3), threshold 0.40 (user, from the eval).
 - Message `seq` allocated by per-conversation counter (row lock), not a Postgres sequence.
 - Send-message lifecycle: user msg + STREAMING placeholder → COMPLETED / FAILED / INTERRUPTED; disconnect aborts; startup recovers stale STREAMING.
 - Business rules enforced as DB constraints (6, see 05-data-model §2), each covered by a test. Applied migrations are never edited; add a new one.

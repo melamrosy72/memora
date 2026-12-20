@@ -69,11 +69,11 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 - [x] Migration: `embedding` column + partial HNSW index on `ACTIVE`
 - [x] Embed in batch: own pass after the commits + backfill of NULL vectors (spec §3 step 4); real-model check pending: free host down on 2026-12-20
 - [x] Single retrieval method (user, active, non-procedural, top-k, threshold) + superseded-never-returned test
-- [x] Small hand-written eval set; recall@5 99% (Arabic/Egyptian 100%), `npm run eval:retrieval`; k = 5, threshold 0.40
-- [ ] **→** `stages/phase-5-flow.md`
+- [x] Small hand-written eval set; recall@5 99% (Arabic/Egyptian 100%), `npm run eval:retrieval`; k = 3, threshold 0.40
+- [x] `stages/phase-5-flow.md`
 
 ## Phase 6 · Context Injection — loop closes
-- [ ] Prompt assembler: base + rendered prefs + memory rules + nonce'd memory block
+- [ ] **→** Prompt assembler: base + rendered prefs + memory rules + nonce'd memory block
 - [ ] Escaping + injection tests (closing tag, instructions inside memory)
 - [ ] Token budget split: memories vs history
 - [ ] End-to-end test: fact in conversation A → batch → used in conversation B

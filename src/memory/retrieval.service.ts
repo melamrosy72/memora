@@ -14,10 +14,10 @@ export interface RetrievedMemory {
   similarity: number; // cosine, 1 = same direction
 }
 
-// Calibrated 2026-12-21 on eval/retrieval-set.json with bge-m3 (ADR-008): recall@5 99%. bge-m3 scores
-// unrelated memories above 0.4, recall falls at 0.50; 0.40 keeps a margin below that cliff. Re-run
-// `npm run eval:retrieval` when the model or the memory style changes.
-export const RETRIEVAL_K = 5;
+// Calibrated 2026-12-21 on eval/retrieval-set.json with bge-m3 (ADR-008): recall@3 = recall@5 = 99%.
+// bge-m3 scores unrelated memories above 0.4 and recall falls at 0.50; 0.40 keeps a margin below that
+// cliff, so k is the real limit. Re-run `npm run eval:retrieval` as the store grows or the model changes.
+export const RETRIEVAL_K = 3;
 export const MIN_SIMILARITY = 0.4;
 
 @Injectable()
