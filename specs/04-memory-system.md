@@ -77,11 +77,12 @@ Rules:
 ### Run algorithm
 
 1. Read watermark `W`. Select messages with `seq > W`, capture max `seq` as `M`.
-2. Outside any DB transaction: LLM extraction → validation → conflict decisions → embeddings; LLM summary generation.
+2. Outside any DB transaction: LLM extraction → validation → conflict decisions; LLM summary generation.
 3. In **one** DB transaction:
    - insert memories + source links, apply supersedes, upsert conversation summary;
    - `UPDATE conversation SET processedUpTo = M WHERE id = :id AND processedUpTo = W`;
    - if 0 rows updated → rollback (another run already committed this range).
+4. **Embedding pass**, once per run after all conversations (skipped when the run stopped on a rate limit): up to 256 non-procedural memories with `embedding IS NULL`, one `embedMany` call (`passage: ` prefix, ADR-008), then `UPDATE … SET embedding WHERE id AND embedding IS NULL`. A failure is logged; the rows stay NULL and the next run retries. Changed 2026-12-20 from "embed before the commit": the free embedding host can be down for hours, and memories must not be lost or re-extracted because of it. Phase 7's conflict check will embed candidates before the commit and can store those vectors directly.
 
 ### Guarantees
 
@@ -114,4 +115,3 @@ Rules:
 | Incremental summary (previous summary + new messages) | Conversations grow too long to resummarize |
 | Separate watermarks for extraction and summary | Independent re-runs needed in production |
 | Quiet period (skip messages newer than N minutes) | Mid-thought splits cause bad extractions |
-| Memory content language (store in the user's language vs normalize to English) | Phase 5, together with embedding model choice |

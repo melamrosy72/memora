@@ -4,7 +4,7 @@ import type { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import type { Env } from '../config/env.js';
 import { z } from 'zod';
-import { aiOptions } from './ai-options.js';
+import { aiOptions, EMBEDDING_MODEL } from './ai-options.js';
 import { generateObjectWithRepair } from './generate-object.js';
 
 const config = {
@@ -305,6 +305,35 @@ describe('usage logging', () => {
       /^call=chat model=vendor\/model:free attempt=1 stream=false in=3 out=5 reasoning=0 finish=stop \d+ms$/,
     );
     expect(line).not.toContain('Acme');
+    log.mockRestore();
+  });
+});
+
+describe('embeddings', () => {
+  const embedded = (n: number) => () =>
+    Response.json({
+      object: 'list',
+      model: EMBEDDING_MODEL,
+      data: Array.from({ length: n }, (_, i) => ({ object: 'embedding', index: i, embedding: [i, 1] })),
+      usage: { prompt_tokens: 7, total_tokens: 7 },
+    });
+
+  it('sends one batch to the OpenRouter embeddings endpoint and returns vectors in input order', async () => {
+    const { ai, fetchFn } = await setup(embedded(2));
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+
+    const { embeddings } = await ai.embedMany({ label: 'embedding', values: ['passage: a', 'passage: b'] });
+
+    expect(embeddings).toEqual([
+      [0, 1],
+      [1, 1],
+    ]);
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(url).toBe('https://openrouter.ai/api/v1/embeddings');
+    expect(JSON.parse(init?.body as string)).toMatchObject({ model: EMBEDDING_MODEL, input: ['passage: a', 'passage: b'] });
+    // Metadata only: never the input text.
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^call=embedding model=\S+ inputs=2 tokens=7 attempts=1 \d+ms$/));
+    expect(log.mock.calls.flat().join(' ')).not.toContain('passage: a');
     log.mockRestore();
   });
 });

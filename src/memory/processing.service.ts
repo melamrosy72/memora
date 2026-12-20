@@ -6,6 +6,7 @@ import { MessagesService } from '../conversations/messages.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentUserService } from '../user/current-user.service.js';
+import { embedPassages, toSql } from './embedding.js';
 import { extractMemories } from './extraction.js';
 import { summarizeConversation } from './summary.js';
 import { validateExtraction, type MemoryCandidate, type RejectReason } from './validate.js';
@@ -16,6 +17,8 @@ export const EXTRACTION_INPUT_BUDGET = 16_000;
 const MAX_BATCH_MESSAGES = 200;
 const CONTEXT_MESSAGES = 10; // before W, context only (04-memory-system §3 rule 3)
 const SUMMARY_MESSAGES = 1_000; // the summary's own budget trims further
+// ponytail: one provider request per run; a bigger backlog (e.g. after a model switch) drains over runs.
+const EMBED_BATCH = 256;
 
 export interface ConversationReport {
   conversationId: string;
@@ -26,6 +29,11 @@ export interface ConversationReport {
   range?: { from: number; to: number }; // (W, M]
   memories?: number;
   rejected?: Record<RejectReason, number>;
+}
+
+export interface RunReport {
+  conversations: ConversationReport[];
+  embedded: number; // memories that got their vector in this run
 }
 
 // The memory batch (ADR-004): per conversation, LLM work outside any transaction, then memories,
@@ -43,7 +51,7 @@ export class ProcessingService {
 
   // Each conversation is its own unit: a failure is logged and the run moves on, except a rate
   // limit, which every later call would hit too (decision C, 2026-12-18).
-  async run(): Promise<ConversationReport[]> {
+  async run(): Promise<RunReport> {
     const pending = await this.prisma.conversation.findMany({
       where: { userId: this.user.id, lastSeq: { gt: this.prisma.conversation.fields.processedUpTo } },
       orderBy: { updatedAt: 'asc' },
@@ -61,11 +69,38 @@ export class ProcessingService {
         reports.push({ conversationId: c.id, status: 'failed' });
         if (stop) {
           reports.push(...pending.slice(i + 1).map((p) => ({ conversationId: p.id, status: 'notRun' as const })));
-          break;
+          return { conversations: reports, embedded: 0 }; // the embedding call would hit the same limit
         }
       }
     }
-    return reports;
+    return { conversations: reports, embedded: await this.embedPending() };
+  }
+
+  // Embedding is its own pass, after the commits (deviation from 04-memory-system §3, 2026-12-20): an
+  // embedding outage then leaves memories stored with a NULL vector, filled by the next run, instead of
+  // failing every conversation and wasting its extraction requests. Also backfills older memories.
+  // Procedural memories get no vector: they are rendered by key, never retrieved by similarity (ADR-005).
+  private async embedPending(): Promise<number> {
+    const rows = await this.prisma.$queryRaw<{ id: string; content: string }[]>`
+      SELECT id, content FROM "Memory"
+      WHERE "userId" = ${this.user.id} AND embedding IS NULL AND type <> 'PROCEDURAL'
+      ORDER BY "createdAt", id LIMIT ${EMBED_BATCH}`;
+    if (rows.length === 0) return 0;
+    try {
+      const vectors = await embedPassages(this.ai, rows.map((r) => r.content));
+      // Content never changes (no edit endpoint), so a vector stays valid; `IS NULL` makes a rerun a no-op.
+      await this.prisma.$transaction(
+        rows.map(
+          (r, i) => this.prisma.$executeRaw`UPDATE "Memory" SET embedding = ${toSql(vectors[i]!)}::vector
+            WHERE id = ${r.id} AND embedding IS NULL`,
+        ),
+      );
+      this.logger.log(`embedded=${rows.length}`);
+      return rows.length;
+    } catch (error) {
+      this.logger.error(`embedding ${rows.length} memories failed: ${errorName(error)}; retried next run`);
+      return 0;
+    }
   }
 
   private async process(conversationId: string, w: number): Promise<ConversationReport> {

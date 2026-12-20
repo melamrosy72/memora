@@ -1,6 +1,16 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { FakeModel, overrideModels, providerError, type FakeAnswer, type FakeModelCall } from '@nestjs/ai/testing';
+import {
+  FakeEmbeddingModel,
+  FakeModel,
+  overrideEmbeddingModels,
+  overrideModels,
+  providerError,
+  type FakeAnswer,
+  type FakeEmbeddingAnswer,
+  type FakeEmbeddingModelCall,
+  type FakeModelCall,
+} from '@nestjs/ai/testing';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
@@ -17,6 +27,12 @@ let prisma: PrismaService;
 let userId: string;
 let answer: (call: FakeModelCall) => FakeAnswer;
 const model = new FakeModel((call) => answer(call));
+// Native size (2048): the app truncates to the column's 1024. Value i of each vector = i + 1.
+const vectors = (call: FakeEmbeddingModelCall) => ({
+  embeddings: call.values.map(() => Array.from({ length: 2048 }, (_, i) => i + 1)),
+});
+let embed: (call: FakeEmbeddingModelCall) => FakeEmbeddingAnswer = vectors;
+const embedder = new FakeEmbeddingModel((call) => embed(call));
 
 type Row = [role: 'USER' | 'ASSISTANT', content: string, status?: MessageStatus];
 const rows = (rs: Row[], from: number) =>
@@ -48,13 +64,15 @@ beforeAll(async () => {
   const builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(CurrentUserService)
     .useValue({ id: userId });
-  app = (await overrideModels(builder, { default: model }).compile()).createNestApplication();
+  overrideModels(builder, { default: model });
+  app = (await overrideEmbeddingModels(builder, { default: embedder }).compile()).createNestApplication();
   await app.init();
   prisma = app.get(PrismaService);
   await prisma.user.create({ data: { id: userId } });
 });
 
 afterEach(async () => {
+  embed = vectors;
   await prisma.memory.deleteMany({ where: { userId } });
   await prisma.conversation.deleteMany({ where: { userId } });
 });
@@ -136,7 +154,7 @@ describe('POST /processing/run', () => {
     };
     const processing = app.get(ProcessingService);
 
-    const reports = (await Promise.all([processing.run(), processing.run()])).flat();
+    const reports = (await Promise.all([processing.run(), processing.run()])).flatMap((r) => r.conversations);
 
     expect(reports.map((r) => r.status).sort()).toEqual(['concurrent', 'processed']);
     expect(await memories()).toHaveLength(1);
@@ -223,6 +241,56 @@ describe('processing queue', () => {
     expect([...a, ...b].map((r) => [r.conversationId, r.status])).toEqual([[id, 'processed']]);
     expect(model.calls.filter(isExtraction).length - extractions).toBe(1);
     expect(await memories()).toHaveLength(1);
+  });
+});
+
+describe('embedding pass', () => {
+  const stored = () =>
+    prisma.$queryRaw<{ type: string; dims: number | null; norm: number | null }[]>`
+      SELECT type::text, vector_dims(embedding) AS dims, vector_norm(embedding) AS norm
+      FROM "Memory" WHERE "userId" = ${userId} ORDER BY 1`; // type as text: alphabetical
+  const runFull = async () => (await request(app.getHttpServer()).post('/processing/run').expect(200)).body;
+
+  it('embeds new semantic and episodic memories after the commit; procedural gets no vector', async () => {
+    await seed(['USER', 'I moved to Riyadh last week. Keep answers short.']);
+    answer = answers(
+      extraction({
+        memories: [fact('The user lives in Riyadh.'), { ...fact('The user moved to Riyadh in December 2026.'), type: 'episodic' }],
+        preferences: [{ sources: ['m1'], key: 'responseLength', value: 'concise' }],
+      }),
+    );
+    const calls = embedder.calls.length;
+
+    expect((await runFull()).embedded).toBe(2);
+    expect(embedder.calls.length - calls).toBe(1); // one request for the batch
+    expect(embedder.lastCall?.values.sort()).toEqual([
+      'passage: The user lives in Riyadh.',
+      'passage: The user moved to Riyadh in December 2026.',
+    ]);
+    const rows = await stored();
+    expect(rows.map((r) => [r.type, r.dims])).toEqual([
+      ['EPISODIC', 1024],
+      ['PROCEDURAL', null],
+      ['SEMANTIC', 1024],
+    ]);
+    expect(rows[0]!.norm).toBeCloseTo(1, 5);
+  });
+
+  it('an embedding outage keeps the memories; the next run embeds them without extracting again', async () => {
+    await seed(['USER', 'I just joined Globex.']);
+    answer = answers(extraction({ memories: [fact('The user works at Globex.')] }));
+    embed = () => providerError(504);
+
+    const first = await runFull();
+    expect(first.conversations.map((r: ConversationReport) => r.status)).toEqual(['processed']);
+    expect(first.embedded).toBe(0);
+    expect((await stored()).map((r) => r.dims)).toEqual([null]);
+
+    embed = vectors;
+    const extractions = model.calls.filter(isExtraction).length;
+    expect(await runFull()).toEqual({ conversations: [], embedded: 1 });
+    expect(model.calls.filter(isExtraction).length).toBe(extractions);
+    expect((await stored()).map((r) => r.dims)).toEqual([1024]);
   });
 });
 

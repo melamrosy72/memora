@@ -11,7 +11,7 @@ export class ProcessingController {
   // Manual trigger (dev): queues a run and answers when it is done.
   @Post('run')
   @HttpCode(200)
-  async run() {
-    return { conversations: await this.scheduler.runNow(this.events) };
+  run() {
+    return this.scheduler.runNow(this.events);
   }
 }

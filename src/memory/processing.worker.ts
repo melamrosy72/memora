@@ -3,7 +3,7 @@ import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
 import type { Env } from '../config/env.js';
-import { ProcessingService, type ConversationReport } from './processing.service.js';
+import { ProcessingService, type RunReport } from './processing.service.js';
 
 export const PROCESSING_QUEUE = 'processing';
 const DAILY_SCHEDULER = 'daily-processing';
@@ -20,7 +20,7 @@ export class ProcessingWorker extends WorkerHost {
     super();
   }
 
-  process(): Promise<ConversationReport[]> {
+  process(): Promise<RunReport> {
     return this.processing.run();
   }
 }
@@ -55,7 +55,7 @@ export class ProcessingScheduler implements OnApplicationBootstrap {
   }
 
   // Manual trigger: same queue, so it waits behind a running scheduled job instead of overlapping it.
-  async runNow(events: QueueEventsHost): Promise<ConversationReport[]> {
+  async runNow(events: QueueEventsHost): Promise<RunReport> {
     const job = await this.queue.add('run', {}, jobOpts);
     return job.waitUntilFinished(events.queueEvents);
   }

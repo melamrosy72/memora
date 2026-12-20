@@ -1,6 +1,6 @@
 # 05 — Data Model
 
-**Status:** Confirmed for Phase 1 (embedding column added in Phase 5).
+**Status:** Confirmed for Phase 1; embedding column added in Phase 5 (ADR-008).
 
 ---
 
@@ -72,7 +72,7 @@ model Memory {
   sources        MemorySource[]
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
-  // Phase 5: embedding Unsupported("vector(N)")
+  embedding      Unsupported("vector(1024)")? // ADR-008; null = not embedded yet; raw SQL only
 
   @@index([userId, status, type])
 }
@@ -127,8 +127,9 @@ ALTER TABLE "Memory" ADD CONSTRAINT memory_active_has_no_successor_check
 ALTER TABLE "Conversation" ADD CONSTRAINT conversation_watermark_check
   CHECK ("processedUpTo" >= 0 AND "processedUpTo" <= "lastSeq");
 
--- Phase 5 (ADR-003): partial vector index on active memories only
--- CREATE INDEX ... USING hnsw (embedding ...) WHERE status = 'ACTIVE';
+-- Phase 5 (ADR-003, ADR-008): cosine HNSW on active memories only; queries repeat the predicate
+CREATE INDEX "Memory_embedding_active_hnsw_idx" ON "Memory"
+  USING hnsw (embedding vector_cosine_ops) WHERE status = 'ACTIVE';
 ```
 
 ## 3. Message `seq` Allocation
@@ -154,6 +155,5 @@ The row lock serializes inserts per conversation, so within a conversation **com
 
 | Item | Added in |
 |---|---|
-| `embedding` column + HNSW index | Phase 5 (model and dimension chosen then) |
 | LLM usage / cost tracking table | Phase 2 |
 | Conversation deletion policy (effect on derived memories) | Deferred; not in MVP scope |

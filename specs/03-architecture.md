@@ -117,7 +117,7 @@ Rules:
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/processing/run` | Trigger the memory batch manually (dev only) |
+| `POST` | `/processing/run` | Trigger the memory batch manually (dev only). Queues a run, answers when done: `{ conversations: [{ conversationId, status, range?, memories?, rejected? }], embedded }` |
 
 ### 2.4 Operational
 

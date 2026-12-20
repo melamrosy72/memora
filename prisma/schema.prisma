@@ -75,7 +75,9 @@ model Memory {
   sources        MemorySource[]
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
-  // Phase 5: embedding Unsupported("vector(N)")
+  // ADR-008: nemotron-3.5-embed-1b, first 1024 dims, L2-normalized. Null = not embedded yet (backfilled by the
+  // batch; a model switch clears and re-embeds). Raw SQL only: Prisma cannot read or write this type.
+  embedding      Unsupported("vector(1024)")?
 
   @@index([userId, status, type])
 }
