@@ -1,8 +1,9 @@
 import { AiModule } from '@nestjs/ai';
+import { BullModule } from '@nestjs/bullmq';
 import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { APP_PIPE } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { envSchema } from './config/env.js';
+import { envSchema, type Env } from './config/env.js';
 import { HealthController } from './health/health.controller.js';
 import { ConversationsModule } from './conversations/conversations.module.js';
 import { aiOptions } from './llm/ai-options.js';
@@ -14,6 +15,13 @@ import { UserModule } from './user/user.module.js';
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema }),
     AiModule.forRootAsync({ isGlobal: true, inject: [ConfigService], useFactory: aiOptions }),
+    BullModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        connection: { host: config.get('REDIS_HOST'), port: config.get('REDIS_PORT') },
+        prefix: config.get('BULLMQ_PREFIX'),
+      }),
+    }),
     PrismaModule,
     UserModule,
     ConversationsModule,

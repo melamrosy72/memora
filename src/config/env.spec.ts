@@ -13,6 +13,10 @@ describe('envSchema', () => {
     expect(envSchema.parse(base)).toEqual({
       PORT: 3000,
       LOG_LEVEL: 'log',
+      REDIS_HOST: 'localhost',
+      REDIS_PORT: 6379,
+      BULLMQ_PREFIX: 'memora',
+      PROCESSING_CRON: '0 3 * * *',
       ...base,
     });
   });

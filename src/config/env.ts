@@ -14,6 +14,13 @@ export const envSchema = z.object({
   OPENROUTER_API_KEY: z.string().min(1),
   // OpenRouter model id. Must support `structured_outputs` (see ADR-006).
   LLM_MODEL: z.string().min(1),
+  // BullMQ backend (compose.yaml).
+  REDIS_HOST: z.string().min(1).default('localhost'),
+  REDIS_PORT: z.coerce.number().int().min(1).max(65535).default(6379),
+  // Redis key prefix: e2e tests use their own, so a running dev worker never takes their jobs.
+  BULLMQ_PREFIX: z.string().min(1).default('memora'),
+  // Daily memory batch, cron in the machine's timezone. `off` removes the schedule.
+  PROCESSING_CRON: z.string().min(1).default('0 3 * * *'),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -72,7 +72,7 @@ Rules:
 
 **Unit:** per-conversation watermark. Each conversation stores `processedUpTo` (a message `seq`). A run processes only messages with `seq > processedUpTo`.
 
-**Trigger:** daily scheduled batch (per overview) + a manual trigger endpoint for development.
+**Trigger:** daily BullMQ job scheduler + a manual trigger endpoint for development, both on one queue so runs never overlap ([ADR-007](decisions/ADR-007-processing-schedule.md)).
 
 ### Run algorithm
 

@@ -59,12 +59,13 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 - [x] Validator: refs exist, user role, in `(W, M]`, enum preferences
 - [x] Summary generation
 - [x] Batch run: watermark + atomic commit + optimistic check; `POST /processing/run`
-- [ ] **→** `GET /memories` for inspection; scheduling (decide BullMQ vs `@nestjs/schedule`)
+- [x] `GET /memories` for inspection; scheduling: BullMQ job scheduler (ADR-007)
+- [x] Phase 4 "done when" check (real model, `kill -9` mid-run → stalled job re-run, memories once) + `stages/phase-4-flow.md`
 
 **Done when:** chat → run batch → correct memories with sources, including after a simulated crash and retry.
 
 ## Phase 5 · Embeddings & Retrieval
-- [ ] Embedding model + dimension + memory language (ADR)
+- [ ] **→** Embedding model + dimension + memory language (ADR)
 - [ ] Migration: `embedding` column + partial HNSW index on `ACTIVE`
 - [ ] Embed in batch, before the commit transaction
 - [ ] Single retrieval method (user, active, top-k, threshold) + superseded-never-returned test

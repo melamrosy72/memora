@@ -210,3 +210,60 @@ describe('POST /processing/run', () => {
     expect(await prefs()).toHaveLength(2);
   });
 });
+
+describe('processing queue', () => {
+  it('runs overlapping triggers one after the other, so a conversation is processed once', async () => {
+    const id = await seed(['USER', 'I just joined Globex.']);
+    answer = answers(extraction({ memories: [fact('The user works at Globex.')] }));
+    const extractions = model.calls.filter(isExtraction).length;
+
+    const [a, b] = await Promise.all([run(), run()]);
+
+    // The second job starts after the first committed, so nothing is pending any more.
+    expect([...a, ...b].map((r) => [r.conversationId, r.status])).toEqual([[id, 'processed']]);
+    expect(model.calls.filter(isExtraction).length - extractions).toBe(1);
+    expect(await memories()).toHaveLength(1);
+  });
+});
+
+describe('GET /memories', () => {
+  const list = async (query: object = {}) =>
+    (await request(app.getHttpServer()).get('/memories').query(query).expect(200)).body as {
+      type: string;
+      content: string;
+      status: string;
+      sourceMessageIds: string[];
+    }[];
+
+  it('lists what a run stored, with source messages, filtered by type and status', async () => {
+    const id = await seed(['USER', 'I just joined Globex. Reply in Arabic from now on.'], ['ASSISTANT', 'Congrats!']);
+    answer = answers(
+      extraction({
+        memories: [fact('The user works at Globex.')],
+        preferences: [{ sources: ['m1'], key: 'language', value: 'ar' }],
+      }),
+    );
+    await run();
+    const [m1] = await prisma.message.findMany({ where: { conversationId: id, seq: 1 } });
+
+    const all = await list();
+    expect(all).toHaveLength(2);
+    expect(all.every((m) => m.sourceMessageIds.length === 1 && m.sourceMessageIds[0] === m1.id)).toBe(true);
+    expect(all[0]).not.toHaveProperty('userId');
+
+    expect((await list({ type: 'SEMANTIC' })).map((m) => m.content)).toEqual(['The user works at Globex.']);
+    expect(await list({ status: 'SUPERSEDED' })).toEqual([]);
+  });
+
+  it("hides another user's memories and rejects unknown filter values", async () => {
+    const other = await prisma.user.create({ data: {} });
+    await prisma.memory.create({ data: { userId: other.id, type: 'SEMANTIC', content: 'Not yours.', importance: 3 } });
+    try {
+      expect(await list()).toEqual([]);
+      await request(app.getHttpServer()).get('/memories').query({ type: 'semantic' }).expect(400);
+    } finally {
+      await prisma.memory.deleteMany({ where: { userId: other.id } });
+      await prisma.user.delete({ where: { id: other.id } });
+    }
+  });
+});

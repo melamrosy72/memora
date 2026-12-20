@@ -17,5 +17,21 @@ services:
       timeout: 3s
       retries: 10
 
+  # BullMQ backend: the daily processing job waits here while the app is down (step 5b).
+  redis:
+    image: redis:8-alpine
+    # AOF: the scheduled job survives a container restart. noeviction: BullMQ's only safe policy.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pgdata:
+  redisdata:

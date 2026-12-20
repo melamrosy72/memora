@@ -1,11 +1,11 @@
 # Memora — Progress
 
-**Phase:** 4 — Memory Extraction ([BOARD](BOARD.md))
-**Last session:** 2026-12-18. Phase 4 steps 1–4 done (extraction, validator, summary, batch run + `POST /processing/run`). Branch `feat/phase-4-memory-extraction`.
+**Phase:** 4 — Memory Extraction, done; Phase 5 next ([BOARD](BOARD.md))
+**Last session:** 2026-12-20. Phase 4 done (extraction, validator, summary, batch run, `GET /memories`, BullMQ daily schedule; done-when check passed with a real model and a `kill -9` mid-run). Branch `feat/phase-4-memory-extraction`.
 
 ## ▶ Resume here
 
-**Next action:** Phase 4 step 5: `GET /memories` for inspection + decide scheduling (BullMQ vs `@nestjs/schedule`) for the daily run. Then Phase 4 "done when" check and `stages/phase-4-flow.md`.
+**Next action:** you commit Phase 4, then Phase 5 step 1: choose the embedding model, dimension and memory language (ADR-008). Phase 4 flow: [stages/phase-4-flow.md](stages/phase-4-flow.md).
 
 **Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.
 
@@ -16,14 +16,13 @@
 - Schema validation checks shape, not meaning (Phase 2: all facts typed `procedural`) → validator + eval set are Phase 4 steps 2 and later.
 - Tests: `FakeModel` + `overrideModels` for service-level tests (`test/chat.e2e-spec.ts`), fake `fetch` for provider-level ones. 50 requests/day cap (4 used on 2026-12-09).
 - E2E files run serially (`fileParallelism: false`): any new e2e file boots an app and runs startup recovery.
-- Flow docs: write `stages/phase-4-flow.md` when Phase 4 is done.
 
 **Try it by hand:** `npm run try -- "prompt"` (streamed) or `npm run try:json -- "message"` (fact extraction). 1 request each (2 if repaired).
 
 **Start the dev environment:**
 
 ```
-docker compose up -d --wait     # Postgres
+docker compose up -d --wait     # Postgres + Redis
 npm run start:dev               # app → http://localhost:3000/health
 ```
 
@@ -54,6 +53,7 @@ npm run start:dev               # app → http://localhost:3000/health
 - Extraction output = option C (2026-12-18): `memories` (semantic | episodic free text) + `preferences` (allowlisted key + enum value); the server writes every procedural memory's content from a template. Known cost: a preference the model files as a semantic memory is not caught by the schema → eval set must check it.
 - Batch failure handling = option C (2026-12-18): each conversation is its own unit; a failure is logged and the run continues, except a 429 that outlived the retries (daily cap), which stops the run (`notRun` for the rest). Rule: local failure → continue, global failure → stop.
 - Hard-preference allowlist = `language` (en|ar), `responseLength` (concise|normal|detailed), `tone` (formal|casual) (`src/memory/preferences.ts`). Proposed default, not objected to.
+- Daily batch = BullMQ job scheduler (2026-12-20, ADR-007): manual and scheduled runs share one queue (concurrency 1); `attempts: 1`; missed runs collapse into one run when the app starts. Redis with AOF + noeviction.
 - Message `seq` allocated by per-conversation counter (row lock), not a Postgres sequence.
 - Send-message lifecycle: user msg + STREAMING placeholder → COMPLETED / FAILED / INTERRUPTED; disconnect aborts; startup recovers stale STREAMING.
 - Business rules enforced as DB constraints (6, see 05-data-model §2), each covered by a test. Applied migrations are never edited; add a new one.
@@ -71,7 +71,6 @@ npm run start:dev               # app → http://localhost:3000/health
 | Daily request counter vs the 50/day cap (OpenRouter `GET /api/v1/key` → `free_model_daily_requests`) | Cap hit during Phase 4/7 eval work |
 | Hide reasoning from the browser (decision A confirmed, see Resume here) | You ask for it |
 | Poison-pill conversation (fails on every run, burns 2–4 requests each time): failure counter column + skip after N | Logs show the same conversation failing across runs |
-| Two concurrent runs on different conversations setting the same preference key → unique violation → one conversation fails (retried next run) | Scheduled + manual runs overlap in practice |
 | Confirm real 429 headers (`X-RateLimit-Reset` unit, `Retry-After` presence) | First real 429 is seen |
 
 ## Knowledge gaps to cover

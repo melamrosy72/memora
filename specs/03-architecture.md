@@ -106,6 +106,8 @@ Deferred: continue generation in background after disconnect (refresh-resilience
 | `DELETE` | `/memories/:id` | Hard delete |
 | `POST` | `/memories/:id/restore` | Reactivate a superseded memory |
 
+- `GET /memories?type=SEMANTIC&status=ACTIVE` (both optional) → `[{ id, type, content, importance, prefKey, prefValue, status, supersededById, createdAt, updatedAt, sourceMessageIds }]`, newest first, every status unless filtered. Unpaginated in MVP. 400 for an unknown enum value.
+
 Rules:
 
 1. **No edit endpoint in MVP.** Corrections go through chat ("delete + tell Memora"), so every memory keeps a source message (ADR-001).
