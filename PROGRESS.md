@@ -5,7 +5,7 @@
 
 ## ▶ Resume here
 
-**Next action:** commit the conflict pipeline (step 2 of Phase 7), then the board: delete / restore / `GET /memories/:id`. Done 2026-12-26: conflict pipeline B + gate (0.70) with ≤ 6 candidates per call (26 in one call exhausted 4 000 output tokens on reasoning, twice) and `maxOutputTokens` 8 000. Real model: 30/30 decisions correct on `eval/conflict-set.json` (`npm run eval:conflict -- --llm`, 5 requests). Branch `feat/phase-7-lifecycle`.
+**Next action:** Phase 7: extraction-quality eval set (the dedupe/conflict half is done). Done 2026-12-26: `GET /memories/:id` (sources with message text), `DELETE` (hard), `POST /memories/:id/restore` (swap with the memory active now; follows the chain), 9 e2e tests; uncommitted. Committed: option D (`df2554d`), conflict pipeline (`e2407df`, real model 30/30). Branch `feat/phase-7-lifecycle`.
 **Embeddings run on local Ollama** (ADR-008): start Ollama before `npm run start:dev` / the batch; `ollama pull bge-m3` once. Real-model check done 2026-12-21: dev memories backfilled (1024 dims, norm 1), eval recall@5 99%.
 
 **Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.

@@ -143,6 +143,13 @@ Rules:
 
 1. **No edit endpoint in MVP.** Corrections go through chat ("delete + tell Memora"), so every memory keeps a source message (ADR-001).
 2. **Restore swaps:** restoring memory X sets X `ACTIVE` and supersedes the memory that replaced it, in one transaction. Prevents two active versions of one fact and respects the one-active-preference-per-key index.
+   - "The memory that replaced it" = the one **active now**: the end of X's chain (Acme → Globex → Initech: restoring Acme supersedes Initech; Globex is untouched). For a preference, the active row of its key. If the chain ends at a deleted row, X simply becomes active.
+   - Order: retire the current one, then activate X. The reverse breaks `Memory_active_pref_key` (tested).
+
+Implemented 2026-12-26 (`MemoriesService`, `test/memories.e2e-spec.ts`):
+- `GET /memories/:id` → the list fields + `supersedesIds` + `sources: [{ id, conversationId, seq, role, content, createdAt }]`. 404 if unknown or another user's.
+- `DELETE /memories/:id` → 204, 404.
+- `POST /memories/:id/restore` → 200 with the `GET /:id` shape, 404, 409 if the memory is not `SUPERSEDED`.
 
 ### 2.3 Development
 
