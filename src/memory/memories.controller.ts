@@ -1,19 +1,13 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import { z } from 'zod';
-import { MemoryStatus, MemoryType } from '../generated/prisma/enums.js';
+import { listMemoriesQuery, type ListMemoriesQuery } from './memories.schemas.js';
 import { MemoriesService } from './memories.service.js';
-
-const listQuery = z.object({
-  type: z.enum(MemoryType).optional(),
-  status: z.enum(MemoryStatus).optional(),
-});
 
 @Controller('memories')
 export class MemoriesController {
   constructor(private readonly memories: MemoriesService) {}
 
   @Get()
-  list(@Query({ schema: listQuery }) query: z.infer<typeof listQuery>) {
+  list(@Query({ schema: listMemoriesQuery }) query: ListMemoriesQuery) {
     return this.memories.list(query);
   }
 }

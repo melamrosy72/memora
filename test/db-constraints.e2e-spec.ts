@@ -71,6 +71,12 @@ describe('Memory constraints', () => {
     await expect(memory({ importance: 0 })).rejects.toThrow(/Memory_importance_check/);
     await expect(memory({ importance: 6 })).rejects.toThrow(/Memory_importance_check/);
   });
+
+  it('rejects empty content and content over 500 characters, counted in characters not bytes', async () => {
+    await expect(memory({ content: '' })).rejects.toThrow(/Memory_content_length_check/);
+    await expect(memory({ content: 'a'.repeat(501) })).rejects.toThrow(/Memory_content_length_check/);
+    await expect(memory({ content: 'ا'.repeat(500) })).resolves.toBeDefined(); // 1 000 bytes, 500 chars
+  });
 });
 
 describe('Conversation and Message constraints', () => {

@@ -12,5 +12,6 @@ import { PROCESSING_QUEUE, ProcessingEvents, ProcessingScheduler, ProcessingWork
   imports: [ConversationsModule, BullModule.registerQueue({ name: PROCESSING_QUEUE })],
   controllers: [ProcessingController, MemoriesController],
   providers: [ProcessingService, MemoriesService, RetrievalService, ProcessingWorker, ProcessingEvents, ProcessingScheduler],
+  exports: [RetrievalService],
 })
 export class MemoryModule {}

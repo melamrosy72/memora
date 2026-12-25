@@ -2,18 +2,17 @@ import { AiService } from '@nestjs/ai';
 import { BadGatewayException, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import type { Response } from 'express';
 import type { MessageStatus } from '../generated/prisma/enums.js';
+import { fitToBudget } from '../conversations/history.js';
+import { MessagesService } from '../conversations/messages.service.js';
+import { RetrievalService } from '../memory/retrieval.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { fitToBudget } from './history.js';
-import { MessagesService } from './messages.service.js';
+import { historyBudget } from './budget.js';
+import { buildSystemPrompt } from './prompt.js';
 
 // The default model reasons before answering, and reasoning tokens count against this limit:
 // too low and the answer comes back empty with finishReason 'length' (Phase 2 lesson).
 const MAX_OUTPUT_TOKENS = 2000;
 
-// Estimated tokens of history sent per call (see history.ts). Above the largest single message
-// (10 000 chars ≈ 6 700 estimated tokens if all Arabic) and far below the model's context window.
-// Phase 6 splits the budget between memories and history.
-const HISTORY_TOKEN_BUDGET = 8000;
 // Rows read from the DB before the budget trims them: bounds the query on a long conversation.
 const HISTORY_SCAN_LIMIT = 200;
 
@@ -25,6 +24,7 @@ export class ChatService implements OnApplicationBootstrap {
     private readonly ai: AiService,
     private readonly messages: MessagesService,
     private readonly prisma: PrismaService,
+    private readonly retrieval: RetrievalService,
   ) {}
 
   // Startup recovery (03-architecture §2.1): a STREAMING row left by a crash or restart has no
@@ -60,11 +60,22 @@ export class ChatService implements OnApplicationBootstrap {
 
     // LLM APIs are stateless: the conversation so far is re-sent on every call. The new user
     // message (seq = placeholder - 1) is the newest entry, so it is always kept.
-    const loaded = await this.messages.history(conversationId, placeholder.seq, HISTORY_SCAN_LIMIT);
-    const { kept, tokens } = fitToBudget(loaded, HISTORY_TOKEN_BUDGET);
-    this.logger.log(`message=${placeholder.id} history=${kept.length}/${loaded.length} estTokens=${tokens}`);
+    // Memory reads run alongside; the retrieval query is the new message only (03-architecture §1.5).
+    const [loaded, memories, preferences] = await Promise.all([
+      this.messages.history(conversationId, placeholder.seq, HISTORY_SCAN_LIMIT),
+      this.degrade('retrieval', this.retrieval.retrieve(content)),
+      this.degrade('preferences', this.retrieval.activePreferences()),
+    ]);
+    // System prompt first, history gets what is left of the one input budget (budget.ts).
+    const instructions = buildSystemPrompt({ preferences, memories });
+    const budget = historyBudget(instructions);
+    const { kept, tokens } = fitToBudget(loaded, budget.history);
+    this.logger.log(
+      `message=${placeholder.id} history=${kept.length}/${loaded.length} estTokens=${tokens} systemTokens=${budget.system} memories=${memories.length} prefs=${preferences.length}`,
+    );
 
     const stream = this.ai.streamText({
+      instructions,
       messages: kept.map((m) => ({ role: m.role === 'USER' ? 'user' : 'assistant', content: m.content })),
       label: 'chat',
       maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -91,6 +102,17 @@ export class ChatService implements OnApplicationBootstrap {
         this.logger.warn(`Model call failed before streaming: ${error instanceof Error ? error.name : 'unknown'}`);
         throw new BadGatewayException('The model call failed. Try again.');
       }
+    }
+  }
+
+  // Memory improves an answer but is not needed to give one (03-architecture §1.5): Ollama down or
+  // slow → answer without it. Error name only: messages may echo the query.
+  private async degrade<T>(what: string, read: Promise<T[]>): Promise<T[]> {
+    try {
+      return await read;
+    } catch (error) {
+      this.logger.warn(`${what} failed, answering without it: ${error instanceof Error ? error.name : 'unknown'}`);
+      return [];
     }
   }
 

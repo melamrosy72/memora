@@ -36,6 +36,8 @@ Delimiter hardening:
 2. **Escape `<` and `>`** in the JSON (`<`, `>`). `JSON.stringify` alone does **not** escape them.
 3. The rules text (part 3) does not contain the nonce, keeping the stable prompt prefix cacheable.
 
+Structural tests (`src/chat/prompt-injection.spec.ts`, Phase 6 step 2) hold the invariant: the only `<`/`>` in the system prompt are the two tags, and hostile memory text reads back unchanged as one JSON item. Whether the model *obeys* the rules is tested with a real model in Phase 8.
+
 These are hardening, not the security boundary. The boundary is ADR-005: memory text never gains instruction authority.
 
 History (part 5), implemented in Phase 3 step 5: all user messages + `COMPLETED` non-empty assistant replies before the new message (§2.1 rule 2); newest whole messages kept while the estimate (UTF-8 bytes / 3) stays ≤ 8 000 tokens; contiguous (stops at the first message that does not fit); a leading assistant reply is dropped; the new message is always kept. Accepted window: the SSE response ends a few ms before finalize, so a follow-up sent in that instant does not see the previous reply.
@@ -51,6 +53,36 @@ Same-day gap accepted: other conversations from today are not in context until t
 | `tone` | `formal` \| `casual` |
 
 Final keys and templates decided in Phase 4.
+
+### 1.4 Module boundaries — Confirmed (2026-12-21, option C)
+
+```
+ChatModule (orchestrator: send-message route, ChatService, prompt assembler)
+  ├─→ MemoryModule        exports RetrievalService (similar memories + active preferences)
+  │     └─→ ConversationsModule
+  └─→ ConversationsModule exports MessagesService
+```
+
+Dependencies point one way, from orchestration down to data. A lower module never imports a higher one (no `forwardRef`).
+
+### 1.5 Assembly details — Proposed (Phase 6 step 1)
+
+- **Retrieval query** = the new user message only, for now. Matches the eval set. Known gap: follow-ups ("Is it safe for me to eat there?") embed to nothing useful.
+  - **Chosen for later: option D (confirmed 2026-12-21, not implemented).** Two searches: q1 = the new message alone, q2 = the previous *user* message + the new one (no assistant text, because long replies would dominate the vector). Merge as the union, keep each memory's best similarity, then apply threshold and top-k. q1 keeps direct questions sharp; q2 catches follow-ups. Cost: one extra local embedding per message.
+  - Rejected: **B** (join the last N messages into one query). Mixed topics pull the vector between them, so a topic change ("by the way, where do I live?") loses its match. **C** (LLM rewrites the query): +1 free-tier request per message.
+  - **Before implementing:** add ~10 eval cases (follow-ups **and** topic changes) to `eval/retrieval-set.json`, then measure A vs D. The existing cases must not get worse.
+- **Memory JSON item** = `{ type, content, recordedOn }`, where `recordedOn` is `YYYY-MM-DD`. The date lets the model judge staleness, and episodic memories need it. Ids, scores and importance are left out because the model can't use them.
+- **Preferences** are rendered from the `PREFERENCES` templates by `prefKey`/`prefValue`, never from the stored `content`, in allowlist order so the prompt prefix stays stable. A key or value outside the allowlist is skipped.
+- **Empty retrieval** still emits the block (`[]`), so the rules text always refers to a block that exists.
+- **Retrieval failure** (Ollama down or timed out) degrades: the reply goes out without memories and a warning is logged. Memory improves answers but isn't required to give one.
+
+### 1.6 Input token budget — Confirmed (2026-12-25, option B)
+
+One total for the model input, `TOTAL_INPUT_BUDGET` = 10 000 estimated tokens (`src/chat/budget.ts`, proposed value). The system prompt (parts 1–4, memories included) is measured first; history gets `total − system`. When space is tight, the **oldest history turns go first**; memories are kept because no other source can supply them. The newest message is always kept.
+
+Bound: system ≤ ~1 400 (k = 3 × 500-char memories in Arabic + 3 preferences), so history keeps ≥ 8 000, the same as before the split. The 500-char limit is a DB `CHECK` (05-data-model §2, proposed with this step), so the bound holds whoever writes memories.
+
+Rejected: separate caps (the total drifts unnoticed when k grows), history first (long chats lose all memories), fixed percentage split (wasted share when retrieval returns `[]`).
 
 ---
 

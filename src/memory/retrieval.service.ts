@@ -46,4 +46,15 @@ export class RetrievalService {
       LIMIT ${k}`;
     return rows.filter((r) => r.similarity >= minSimilarity);
   }
+
+  // The other way memories reach a prompt: hard preferences, by key, rendered as trusted text (ADR-005).
+  // At most one ACTIVE row per key (partial unique index), so no ordering or dedup needed here.
+  async activePreferences(): Promise<{ key: string; value: string }[]> {
+    const rows = await this.prisma.memory.findMany({
+      where: { userId: this.user.id, status: 'ACTIVE', type: 'PROCEDURAL' },
+      select: { prefKey: true, prefValue: true },
+    });
+    // The CHECK constraint makes both non-null for PROCEDURAL; the filter only narrows the type.
+    return rows.flatMap((r) => (r.prefKey && r.prefValue ? [{ key: r.prefKey, value: r.prefValue }] : []));
+  }
 }

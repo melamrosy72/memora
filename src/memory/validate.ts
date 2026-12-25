@@ -15,6 +15,7 @@ export interface MemoryCandidate {
 export type RejectReason = 'unknownRef' | 'assistantRef' | 'badContent' | 'duplicateKey';
 
 // An atomic claim is short; a long "memory" is more likely pasted or injected text.
+// Also a DB CHECK (Memory_content_length_check) and the chat input budget relies on it: change all together.
 export const MAX_CONTENT_LENGTH = 500;
 // Preferences have no importance in the extractor output; a standing instruction is top importance.
 const PREFERENCE_IMPORTANCE = 5;

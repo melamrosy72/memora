@@ -73,18 +73,20 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 - [x] `stages/phase-5-flow.md`
 
 ## Phase 6 · Context Injection — loop closes
-- [ ] **→** Prompt assembler: base + rendered prefs + memory rules + nonce'd memory block
-- [ ] Escaping + injection tests (closing tag, instructions inside memory)
-- [ ] Token budget split: memories vs history
-- [ ] End-to-end test: fact in conversation A → batch → used in conversation B
+- [x] Prompt assembler: base + rendered prefs + memory rules + nonce'd memory block; `ChatModule` orchestrator (03-architecture §1.4–1.5)
+- [x] Escaping + injection tests (closing tag, instructions inside memory): `src/chat/prompt-injection.spec.ts` + DB-level e2e
+- [x] Token budget split: option B, one 10 000 input budget, system first (`src/chat/budget.ts`) + 500-char `Memory_content_length_check`
+- [x] End-to-end test: fact in conversation A → batch → used in conversation B (`test/memory-loop.e2e-spec.ts`)
+- [x] `stages/phase-6-flow.md`
 
 **Done when:** the full memory loop works (core MVP).
 
 ## Phase 7 · Lifecycle & Quality
-- [ ] Conflict pipeline: top-k similar → LLM `ADD / UPDATE / NOOP`
+- [ ] **→** Conflict pipeline: top-k similar → LLM `ADD / UPDATE / NOOP`
 - [x] Procedural same-key supersede (done early in Phase 4 step 4: the unique index requires it)
 - [ ] Delete, restore (swap), `GET /memories/:id` with sources
 - [ ] Extraction-quality and dedupe eval sets
+- [ ] Retrieval query option D (chosen 2026-12-21): follow-up + topic-change eval cases first, measure A vs D, then two searches merged (03-architecture §1.5)
 - [ ] Deferred items only where data justifies (pre-filter, chunking, importance policy)
 
 ## Phase 8 · Production Readiness

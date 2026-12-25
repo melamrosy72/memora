@@ -100,7 +100,7 @@ model MemorySource {
 
 ## 2. Database Constraints (raw SQL in migration)
 
-The Prisma schema cannot express these; they are added to the migration SQL so application bugs cannot violate the rules. Implemented in `prisma/migrations/` (actual names: `Memory_pref_check`, `Memory_episodic_not_superseded_check`, `Memory_active_pref_key`, `Memory_importance_check`, `Conversation_watermark_check` in `*_init`; `Memory_active_has_no_successor_check` in `*_memory_active_has_no_successor`); covered by `test/db-constraints.e2e-spec.ts`. Prisma's drift check ignores them, so `migrate dev` will not try to drop them.
+The Prisma schema cannot express these; they are added to the migration SQL so application bugs cannot violate the rules. Implemented in `prisma/migrations/` (actual names: `Memory_pref_check`, `Memory_episodic_not_superseded_check`, `Memory_active_pref_key`, `Memory_importance_check`, `Conversation_watermark_check` in `*_init`; `Memory_active_has_no_successor_check` in `*_memory_active_has_no_successor`; `Memory_content_length_check` in `*_memory_content_length`); covered by `test/db-constraints.e2e-spec.ts`. Prisma's drift check ignores them, so `migrate dev` will not try to drop them.
 
 ```sql
 -- ADR-005: procedural ⇔ has preference key/value
@@ -118,6 +118,10 @@ CREATE UNIQUE INDEX memory_active_pref_unique
 
 ALTER TABLE "Memory" ADD CONSTRAINT memory_importance_range
   CHECK (importance BETWEEN 1 AND 5);
+
+-- Atomic claim, 1–500 chars; the chat input budget relies on it (03-architecture §1.6)
+ALTER TABLE "Memory" ADD CONSTRAINT "Memory_content_length_check"
+  CHECK (char_length("content") BETWEEN 1 AND 500);
 
 -- ADR-003: an ACTIVE memory never points to a successor
 ALTER TABLE "Memory" ADD CONSTRAINT memory_active_has_no_successor_check

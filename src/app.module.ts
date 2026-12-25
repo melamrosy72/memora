@@ -3,6 +3,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { APP_PIPE } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ChatModule } from './chat/chat.module.js';
 import { envSchema, type Env } from './config/env.js';
 import { HealthController } from './health/health.controller.js';
 import { ConversationsModule } from './conversations/conversations.module.js';
@@ -26,6 +27,7 @@ import { UserModule } from './user/user.module.js';
     UserModule,
     ConversationsModule,
     MemoryModule,
+    ChatModule,
   ],
   controllers: [HealthController],
   // APP_PIPE (not useGlobalPipes in main.ts) so e2e tests that skip main.ts validate too.

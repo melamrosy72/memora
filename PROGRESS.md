@@ -1,11 +1,11 @@
 # Memora — Progress
 
-**Phase:** 5 — Embeddings & Retrieval, done; Phase 6 next ([BOARD](BOARD.md))
-**Last session:** 2026-12-21. Phase 4 done (extraction, validator, summary, batch run, `GET /memories`, BullMQ daily schedule; done-when check passed with a real model and a `kill -9` mid-run). Phase 5 done (recall@3 99%, k = 3, threshold 0.40; flow doc written). Embeddings moved to local Ollama `bge-m3` (2026-12-21). Branch `feat/phase-5-embeddings`.
+**Phase:** 6 — Context Injection, done 2026-12-25 (core MVP loop works); Phase 7 next ([BOARD](BOARD.md))
+**Last session:** 2026-12-21. Phase 4 done (extraction, validator, summary, batch run, `GET /memories`, BullMQ daily schedule; done-when check passed with a real model and a `kill -9` mid-run). Phase 5 done (recall@3 99%, k = 3, threshold 0.40; flow doc written). Embeddings moved to local Ollama `bge-m3` (2026-12-21). Phase 6 steps 1–2 + real-model check done 2026-12-21 (uncommitted; you commit at phase end).
 
 ## ▶ Resume here
 
-**Next action:** Phase 6 step 1: prompt assembler (base instructions + rendered hard preferences + memory-block rules + nonce'd JSON memory block from `RetrievalService`, 03-architecture §1.2). Carry-overs: keep bge-m3 loaded (Ollama `keep_alive`, ~30 s cold start); MemoryModule already imports ConversationsModule, so ChatService using RetrievalService needs a module-boundary decision. Phase 5 flow: [stages/phase-5-flow.md](stages/phase-5-flow.md).
+**Next action:** you commit Phase 6. Then Phase 7 starts. **First, the reminder:** retrieval option D (chosen 2026-12-21, Deferred table): follow-up + topic-change eval cases → measure A vs D → build. Then the conflict pipeline (`ADD / UPDATE / NOOP`). Phase 6 done 2026-12-25: step 4 = `test/memory-loop.e2e-spec.ts` (HTTP only, fakes; fails if chat drops memories), flow in [stages/phase-6-flow.md](stages/phase-6-flow.md). Step 3: option B, one 10 000 input budget (`src/chat/budget.ts`); migration `*_memory_content_length` applied. Step 2 is done (2026-12-21): structural injection tests. The invariant is "the only `<`/`>` in the system prompt are the two tags"; the tests failed when escaping was switched off. Also on 2026-12-21: request schemas moved out of controllers into `<module>.schemas.ts`, with a shared `uuidParam` in `src/common/schemas.ts`. Real-model check done 2026-12-21: chat in A → batch (3 memories: 2 semantic + `responseLength=concise`, 2 embedded) → conversation B "Where do I work?" answered "You work at Globex as a backend engineer." (`memories=3 prefs=1`, `in=341`). Found: query embedding took 3.7–7.2 s because Ollama unloads bge-m3 after 5 min idle; fix = `OLLAMA_KEEP_ALIVE=24h` on the machine. Fallback test (Ollama off) skipped by user; the logic is covered by the e2e test, real failure latency is not (Deferred). `OLLAMA_KEEP_ALIVE=24h` set on this machine 2026-12-21 (`ollama ps` → bge-m3 on GPU, 664 MB, 24 h). Reminder: retrieval option D at the start of Phase 7 (Deferred table).
 **Embeddings run on local Ollama** (ADR-008): start Ollama before `npm run start:dev` / the batch; `ollama pull bge-m3` once. Real-model check done 2026-12-21: dev memories backfilled (1024 dims, norm 1), eval recall@5 99%.
 
 **Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.
@@ -25,6 +25,7 @@
 ```
 docker compose up -d --wait     # Postgres + Redis
 # Ollama running (tray app) with bge-m3 pulled: embeddings
+# once per machine: user env var OLLAMA_KEEP_ALIVE=24h (else bge-m3 unloads after 5 min idle → 4–7 s cold start per chat)
 npm run start:dev               # app → http://localhost:3000/health
 ```
 
@@ -57,6 +58,9 @@ npm run start:dev               # app → http://localhost:3000/health
 - Hard-preference allowlist = `language` (en|ar), `responseLength` (concise|normal|detailed), `tone` (formal|casual) (`src/memory/preferences.ts`). Proposed default, not objected to.
 - Daily batch = BullMQ job scheduler (2026-12-20, ADR-007): manual and scheduled runs share one queue (concurrency 1); `attempts: 1`; missed runs collapse into one run when the app starts. Redis with AOF + noeviction.
 - Embeddings = `bge-m3` on local Ollama (2026-12-21, ADR-008; user first chose free nemotron on OpenRouter, whose only host was down a day): 1024 dims native, L2-normalized, no prefixes, cosine; memories in English. Chat/extraction stay on OpenRouter. Retrieval k = 3 (user; 8 → 5 → 3), threshold 0.40 (user, from the eval).
+- Module boundaries = option C (2026-12-21): `ChatModule` orchestrates; Chat → Memory → Conversations, one way, no `forwardRef` (03-architecture §1.4).
+- Retrieval query for follow-ups = option D (2026-12-21, implement later): two searches (new message; previous user message + new) merged by best similarity. Plain B (concatenated history) rejected because topic changes dilute the vector (03-architecture §1.5).
+- Input token budget = option B (2026-12-25): one total, system prompt (with memories) first, history gets the rest; oldest history is cut before memories (03-architecture §1.6).
 - Message `seq` allocated by per-conversation counter (row lock), not a Postgres sequence.
 - Send-message lifecycle: user msg + STREAMING placeholder → COMPLETED / FAILED / INTERRUPTED; disconnect aborts; startup recovers stale STREAMING.
 - Business rules enforced as DB constraints (6, see 05-data-model §2), each covered by a test. Applied migrations are never edited; add a new one.
@@ -74,6 +78,8 @@ npm run start:dev               # app → http://localhost:3000/health
 | Daily request counter vs the 50/day cap (OpenRouter `GET /api/v1/key` → `free_model_daily_requests`) | Cap hit during Phase 4/7 eval work |
 | Hide reasoning from the browser (decision A confirmed, see Resume here) | You ask for it |
 | Poison-pill conversation (fails on every run, burns 2–4 requests each time): failure counter column + skip after N | Logs show the same conversation failing across runs |
+| **Option D retrieval query** (you chose it 2026-12-21): q1 = new message, q2 = previous user message + new, merged by best similarity. First add follow-up + topic-change cases to the eval set and measure A vs D (03-architecture §1.5) | Phase 6 done, or a follow-up visibly misses a memory. **Remind the user at the start of Phase 7.** |
+| Query-embedding fail-fast on the chat path: today a hung Ollama can delay a reply up to ~2 min (60 s timeout × 2 attempts) before the no-memory fallback. A short timeout conflicts with the 4–7 s cold start, so set `OLLAMA_KEEP_ALIVE` first | A reply is visibly slow with Ollama down or hung |
 | Confirm real 429 headers (`X-RateLimit-Reset` unit, `Retry-After` presence) | First real 429 is seen |
 
 ## Knowledge gaps to cover
