@@ -8,6 +8,7 @@ import { RetrievalService } from '../memory/retrieval.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { historyBudget } from './budget.js';
 import { buildSystemPrompt } from './prompt.js';
+import { retrievalQueries } from './retrieval-queries.js';
 
 // The default model reasons before answering, and reasoning tokens count against this limit:
 // too low and the answer comes back empty with finishReason 'length' (Phase 2 lesson).
@@ -60,10 +61,10 @@ export class ChatService implements OnApplicationBootstrap {
 
     // LLM APIs are stateless: the conversation so far is re-sent on every call. The new user
     // message (seq = placeholder - 1) is the newest entry, so it is always kept.
-    // Memory reads run alongside; the retrieval query is the new message only (03-architecture §1.5).
-    const [loaded, memories, preferences] = await Promise.all([
-      this.messages.history(conversationId, placeholder.seq, HISTORY_SCAN_LIMIT),
-      this.degrade('retrieval', this.retrieval.retrieve(content)),
+    // History first: the retrieval queries need the previous user message (option D, retrieval-queries.ts).
+    const loaded = await this.messages.history(conversationId, placeholder.seq, HISTORY_SCAN_LIMIT);
+    const [memories, preferences] = await Promise.all([
+      this.degrade('retrieval', this.retrieval.retrieve(retrievalQueries(loaded))),
       this.degrade('preferences', this.retrieval.activePreferences()),
     ]);
     // System prompt first, history gets what is left of the one input budget (budget.ts).

@@ -86,7 +86,7 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 - [x] Procedural same-key supersede (done early in Phase 4 step 4: the unique index requires it)
 - [ ] Delete, restore (swap), `GET /memories/:id` with sources
 - [ ] Extraction-quality and dedupe eval sets
-- [ ] Retrieval query option D (chosen 2026-12-21): follow-up + topic-change eval cases first, measure A vs D, then two searches merged (03-architecture §1.5)
+- [x] Retrieval query option D: 14 follow-up + topic-change eval cases (A 86%, B 93%, D 100%), two searches merged by best similarity (03-architecture §1.5)
 - [ ] Deferred items only where data justifies (pre-filter, chunking, importance policy)
 
 ## Phase 8 · Production Readiness

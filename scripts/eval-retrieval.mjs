@@ -23,6 +23,9 @@ try {
   raw = {
     memories: await embed(set.memories.map((m) => m.content)),
     queries: await embed(set.queries.map((q) => q.q)),
+    // Option D (Phase 7): q1 = the new message, q2 = previous user message + new message.
+    q1: await embed(set.conversations.map((c) => c.q)),
+    q2: await embed(set.conversations.map((c) => `${c.prev}\n${c.q}`)),
   };
 } catch (error) {
   console.error(`${error.constructor.name}: ${error.message}`);
@@ -72,5 +75,58 @@ for (const [name, toVec] of Object.entries(variants)) {
     const missing = q.relevant.filter((id) => r.findIndex((m) => m.id === id) >= 5);
     if (missing.length)
       console.log(`  [${q.lang}] ${q.q}  → ${missing.map((id) => `${id} #${r.findIndex((m) => m.id === id) + 1}`).join(', ')}`);
+  }
+}
+
+// Option D (03-architecture §1.5): A = q1 alone (today), B = q2 alone (joined text), D = best of both per memory.
+// Scored the way chat uses retrieval: threshold 0.40, then top 3.
+{
+  const K = 3;
+  const MIN = 0.4;
+  const mem = raw.memories.map(toVector);
+  const sims = (v) => mem.map((mv) => dot(toVector(v), mv));
+  const top = (s) =>
+    s.map((sim, i) => ({ id: set.memories[i].id, sim })).filter((m) => m.sim >= MIN).sort((a, b) => b.sim - a.sim).slice(0, K);
+  const methods = {
+    A: (i) => top(sims(raw.q1[i])),
+    B: (i) => top(sims(raw.q2[i])),
+    D: (i) => {
+      const a = sims(raw.q1[i]);
+      const b = sims(raw.q2[i]);
+      return top(a.map((x, j) => Math.max(x, b[j])));
+    },
+  };
+  const score = (method, rows) => {
+    const res = rows.map(({ c, i }) => ({ c, got: method(i) }));
+    return {
+      recall: avg(res.map(({ c, got }) => got.filter((m) => c.relevant.includes(m.id)).length / c.relevant.length)),
+      noise: avg(res.map(({ c, got }) => got.filter((m) => !c.relevant.includes(m.id)).length)),
+      misses: res.filter(({ c, got }) => c.relevant.some((id) => !got.some((m) => m.id === id))).map(({ c }) => c.q),
+    };
+  };
+  const all = set.conversations.map((c, i) => ({ c, i }));
+  console.log(`\n=== option D: ${set.conversations.length} conversational cases (threshold ${MIN}, top ${K}) ===`);
+  console.log('kind       method  recall@3  irrelevant/query');
+  for (const kind of ['followup', 'topic', 'all']) {
+    const rows = kind === 'all' ? all : all.filter(({ c }) => c.kind === kind);
+    for (const [name, m] of Object.entries(methods)) {
+      const r = score(m, rows);
+      console.log(`  ${kind.padEnd(9)}${name.padEnd(8)}${pct(r.recall)}     ${r.noise.toFixed(1).padStart(5)}`);
+    }
+  }
+  console.log('misses (case → method):');
+  for (const [name, m] of Object.entries(methods))
+    for (const q of score(m, all).misses) console.log(`  ${name}  ${q}`);
+  console.log('per case: relevant memory similarity  q1 | q2   (rank under D)');
+  for (const { c, i } of all) {
+    const a = sims(raw.q1[i]);
+    const b = sims(raw.q2[i]);
+    const d = methods.D(i);
+    const cells = c.relevant.map((id) => {
+      const j = set.memories.findIndex((m) => m.id === id);
+      const rank = d.findIndex((m) => m.id === id);
+      return `${id} ${a[j].toFixed(2)} | ${b[j].toFixed(2)} ${rank < 0 ? '✗' : '#' + (rank + 1)}`;
+    });
+    console.log(`  [${c.kind} ${c.lang}] ${c.q.padEnd(48)} ${cells.join(' · ')}`);
   }
 }

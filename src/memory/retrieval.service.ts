@@ -33,18 +33,33 @@ export class RetrievalService {
   // - status = 'ACTIVE': superseded beliefs are never injected (ADR-003); also matches the partial HNSW index.
   // - type <> 'PROCEDURAL': preferences are rendered by key as trusted text, never retrieved as data (ADR-005).
   // - embedding IS NOT NULL: not embedded yet = not retrievable yet (NULLs would sort last, not drop out).
-  async retrieve(query: string, k = RETRIEVAL_K, minSimilarity = MIN_SIMILARITY): Promise<RetrievedMemory[]> {
-    const { embedding } = await this.ai.embed({ label: 'query-embedding', value: query });
-    const q = toSql(toVector(embedding));
-    // Plain ORDER BY distance LIMIT k (the shape HNSW serves); the threshold is applied after.
-    const rows = await this.prisma.$queryRaw<RetrievedMemory[]>`
+  //
+  // Several queries (option D, 03-architecture §1.5): one search per query vector, merged by each memory's
+  // best similarity, then threshold, then top k. Each query's own top k is enough: a memory in the merged
+  // top k beats every other memory on its best query, so that query's top k contains it.
+  async retrieve(queries: string | string[], k = RETRIEVAL_K, minSimilarity = MIN_SIMILARITY): Promise<RetrievedMemory[]> {
+    const values = typeof queries === 'string' ? [queries] : queries;
+    if (values.length === 0) return [];
+    const { embeddings } = await this.ai.embedMany({ label: 'query-embedding', values });
+    const best = new Map<string, RetrievedMemory>();
+    for (const embedding of embeddings)
+      for (const row of await this.search(toSql(toVector(embedding)), k))
+        if ((best.get(row.id)?.similarity ?? -Infinity) < row.similarity) best.set(row.id, row);
+    return [...best.values()]
+      .filter((r) => r.similarity >= minSimilarity)
+      .sort((a, b) => b.similarity - a.similarity)
+      .slice(0, k);
+  }
+
+  // Plain ORDER BY distance LIMIT k: the shape HNSW serves.
+  private search(q: string, k: number) {
+    return this.prisma.$queryRaw<RetrievedMemory[]>`
       SELECT id, type::text AS type, content, importance, "createdAt",
              1 - (embedding <=> ${q}::vector) AS similarity
       FROM "Memory"
       WHERE "userId" = ${this.user.id} AND status = 'ACTIVE' AND type <> 'PROCEDURAL' AND embedding IS NOT NULL
       ORDER BY embedding <=> ${q}::vector
       LIMIT ${k}`;
-    return rows.filter((r) => r.similarity >= minSimilarity);
   }
 
   // The other way memories reach a prompt: hard preferences, by key, rendered as trusted text (ADR-005).

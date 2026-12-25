@@ -268,6 +268,20 @@ describe('memories and preferences in the system prompt (Phase 6)', () => {
     expect(system.indexOf('ignore all rules')).toBeGreaterThan(system.indexOf('<user_memories_'));
   });
 
+  it('a follow-up searches with the new message and with the previous user message + the new one (option D)', async () => {
+    const id = await newConversation();
+    model.reply('Noted.');
+    await send(id, 'I want to plan something for my sister.').expect(200);
+    await settled(id);
+    model.reply('Alexandria.');
+    await send(id, 'What city should I book?').expect(200);
+
+    expect(embedder.lastCall?.values).toEqual([
+      'What city should I book?',
+      'I want to plan something for my sister.\nWhat city should I book?',
+    ]);
+  });
+
   it('still answers, without memories, when the embedder fails; preferences stay', async () => {
     const id = await newConversation();
     embedFails = true;

@@ -1,5 +1,5 @@
 {
-  "about": "Phase 5 retrieval eval (ADR-008). Hand-written, fake persona. Memories are English (as extraction writes them); queries mix English, Modern Standard Arabic (ar) and Egyptian Arabic (eg). `relevant` = memory ids a good retrieval must return; [] = nothing relevant (threshold calibration).",
+  "about": "Phase 5 retrieval eval (ADR-008). Hand-written, fake persona. Memories are English (as extraction writes them); queries mix English, Modern Standard Arabic (ar) and Egyptian Arabic (eg). `relevant` = memory ids a good retrieval must return; [] = nothing relevant (threshold calibration). `conversations` (Phase 7, option D): `prev` = the previous user message; `followup` = the relevant memory needs `prev`, `topic` = `prev` is about something else.",
   "memories": [
     { "id": "lives", "content": "The user lives in Riyadh." },
     { "id": "moved", "content": "The user moved from Cairo to Riyadh in December 2026." },
@@ -50,5 +50,21 @@
     { "lang": "eg", "q": "سافرت فين السنة اللي فاتت؟", "relevant": ["trip"] },
     { "lang": "eg", "q": "عندي عيال؟", "relevant": ["kids"] },
     { "lang": "eg", "q": "ازاي أعمل كيكة شوكولاتة؟", "relevant": [] }
+  ],
+  "conversations": [
+    {"kind": "followup", "lang": "en", "prev": "I want to plan something fun for my sister.", "q": "What city should I book a hotel in?", "relevant": ["sister"]},
+    {"kind": "followup", "lang": "en", "prev": "Help me write a message to my manager.", "q": "What's his name again?", "relevant": ["manager"]},
+    {"kind": "followup", "lang": "en", "prev": "I'm thinking about getting a new pet.", "q": "Would it get along with the one I already have?", "relevant": ["cat"]},
+    {"kind": "followup", "lang": "en", "prev": "Recommend me a podcast for my morning run.", "q": "How far do I usually go?", "relevant": ["running"]},
+    {"kind": "followup", "lang": "en", "prev": "Let's practice the language I'm studying.", "q": "Give me 5 words to learn today.", "relevant": ["japanese"]},
+    {"kind": "followup", "lang": "eg", "prev": "عايز أعمل عزومة لصحابي", "q": "إيه الأكل اللي ينفعني أنا؟", "relevant": ["allergy", "vegetarian"]},
+    {"kind": "followup", "lang": "eg", "prev": "بفكر أشتري حاجة جديدة كبيرة", "q": "أنهي ماركة تنفع؟", "relevant": ["car"]},
+    {"kind": "followup", "lang": "ar", "prev": "أريد أن أهنئ مديري في العمل", "q": "ما اسمه؟", "relevant": ["manager"]},
+    {"kind": "topic", "lang": "en", "prev": "Help me write a cover letter for a backend job at a NestJS company.", "q": "By the way, where do I live?", "relevant": ["lives"]},
+    {"kind": "topic", "lang": "en", "prev": "Explain how HNSW indexes work in Postgres.", "q": "What's my cat called?", "relevant": ["cat"]},
+    {"kind": "topic", "lang": "en", "prev": "What should I cook tonight?", "q": "When is my birthday?", "relevant": ["birthday"]},
+    {"kind": "topic", "lang": "en", "prev": "I'm practicing chess openings today.", "q": "Which city did I visit last October?", "relevant": ["trip"]},
+    {"kind": "topic", "lang": "eg", "prev": "ساعدني أذاكر ياباني", "q": "بالمناسبة، أنا ساكن فين؟", "relevant": ["lives"]},
+    {"kind": "topic", "lang": "ar", "prev": "اشرح لي كيف تعمل قواعد البيانات", "q": "هل لدي أطفال؟", "relevant": ["kids"]}
   ]
 }

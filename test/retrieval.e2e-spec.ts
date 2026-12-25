@@ -18,7 +18,10 @@ let otherUserId: string;
 
 // 1024 values like bge-m3; only the first few are non-zero.
 const dir = (...head: number[]) => [...head, ...Array<number>(1024 - head.length).fill(0)];
-const embedder = new FakeEmbeddingModel((call) => ({ embeddings: call.values.map(() => dir(1)) }));
+// Queries point along axis 0, except a "chess" query, which points along axis 1 (for the merge test).
+const embedder = new FakeEmbeddingModel((call) => ({
+  embeddings: call.values.map((v) => (v.includes('chess') ? dir(0, 1) : dir(1))),
+}));
 
 type Seed = { content: string; vector?: number[]; owner?: string; status?: 'ACTIVE' | 'SUPERSEDED'; supersededById?: string };
 const memory = async ({ content, vector, owner = userId, status = 'ACTIVE', supersededById }: Seed, procedural = false) => {
@@ -91,6 +94,23 @@ describe('RetrievalService.retrieve', () => {
     // Threshold off and k large: only the WHERE clause can keep these out.
     const contents = (await retrieval.retrieve('Where do I live?', 100, -1)).map((m) => m.content);
     expect(contents.sort()).toEqual(['The user likes chess.', 'The user lives in Riyadh.', 'The user works at Globex.']);
+  });
+
+  it('several queries (option D): one embedding call, merged by each memory\'s best similarity', async () => {
+    const found = await retrieval.retrieve(['Where do I live?', 'And chess?']);
+
+    expect(embedder.lastCall?.values).toEqual(['Where do I live?', 'And chess?']);
+    expect(found.map((m) => [m.content, m.similarity.toFixed(3)])).toEqual([
+      ['The user likes chess.', '1.000'], //     only the second query finds it
+      ['The user lives in Riyadh.', '0.995'], // only the first one does
+      ['The user works at Globex.', '0.800'], // both: the better score (0.8 over 0.6) counts, once
+    ]);
+  });
+
+  it('an empty query list calls no model and returns nothing', async () => {
+    const calls = embedder.calls.length;
+    expect(await retrieval.retrieve([])).toEqual([]);
+    expect(embedder.calls.length).toBe(calls);
   });
 
   it('applies k, then the similarity threshold', async () => {
