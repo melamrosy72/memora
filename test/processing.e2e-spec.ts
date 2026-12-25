@@ -15,6 +15,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import type { MessageStatus } from '../src/generated/prisma/enums.js';
+import { CONFLICT_INSTRUCTIONS, type ConflictOutput } from '../src/memory/conflict.js';
 import { EXTRACTION_INSTRUCTIONS, type ExtractionOutput } from '../src/memory/extraction.js';
 import { EXTRACTION_INPUT_BUDGET, ProcessingService, type ConversationReport } from '../src/memory/processing.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -53,9 +54,12 @@ const run = async (): Promise<ConversationReport[]> =>
 
 const extraction = (o: Partial<ExtractionOutput>) => ({ memories: [], preferences: [], ...o });
 const isExtraction = (call: FakeModelCall) => call.instructions === EXTRACTION_INSTRUCTIONS;
-// Extraction answers `output`, the summary call answers text.
-const answers = (output: object, summary = 'You talked about your job.') => (call: FakeModelCall) =>
-  isExtraction(call) ? { object: output } : summary;
+const isConflict = (call: FakeModelCall) => call.instructions === CONFLICT_INSTRUCTIONS;
+// Extraction answers `output`, the conflict check `conflict` (default: no decisions = add all), the summary text.
+const answers =
+  (output: object, summary = 'You talked about your job.', conflict: ConflictOutput = { decisions: [] }) =>
+  (call: FakeModelCall) =>
+    isExtraction(call) ? { object: output } : isConflict(call) ? { object: conflict } : summary;
 const fact = (content: string, sources = ['m1']) => ({ sources, content, type: 'semantic' as const, importance: 4 });
 const noRejects = { unknownRef: 0, assistantRef: 0, badContent: 0, duplicateKey: 0 };
 
@@ -291,6 +295,124 @@ describe('embedding pass', () => {
     expect(await runFull()).toEqual({ conversations: [], embedded: 1 });
     expect(model.calls.filter(isExtraction).length).toBe(extractions);
     expect((await stored()).map((r) => r.dims)).toEqual([1024]);
+  });
+});
+
+describe('conflict check (B + gate)', () => {
+  const active = async () =>
+    (await prisma.memory.findMany({ where: { userId, status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } })).map((m) => m.content);
+  const byContent = async (content: string) => prisma.memory.findFirstOrThrow({ where: { userId, content } });
+  const conflictCalls = () => model.calls.filter(isConflict);
+  // Conversation A stores "works at Acme"; then conversation B's extraction says `content`.
+  const acmeThen = async (content: string, conflict: ConflictOutput) => {
+    await seed(['USER', 'I work at Acme.']);
+    answer = answers(extraction({ memories: [fact('The user works at Acme.')] }));
+    await run();
+    const b = await seed(['USER', 'Some news about my job.']);
+    answer = answers(extraction({ memories: [fact(content)] }), 'News.', conflict);
+    return { b, report: (await run())[0]! };
+  };
+
+  it('UPDATE: the new fact supersedes the old one, with a vector, in one commit', async () => {
+    const calls = conflictCalls().length;
+    const { report } = await acmeThen('The user works at Globex.', { decisions: [{ candidate: 'n1', action: 'update', target: 'e1' }] });
+
+    expect(report.conflicts).toEqual({ checked: 1, superseded: 1, unchanged: 0, invalid: 0 });
+    expect(await active()).toEqual(['The user works at Globex.']);
+    const [acme, globex] = [await byContent('The user works at Acme.'), await byContent('The user works at Globex.')];
+    expect([acme.status, acme.supersededById]).toEqual(['SUPERSEDED', globex.id]);
+    const [{ dims }] = await prisma.$queryRaw<{ dims: number }[]>`SELECT vector_dims(embedding) AS dims FROM "Memory" WHERE id = ${globex.id}`;
+    expect(dims).toBe(1024); // stored at commit, not left to the pass
+
+    // What the model saw: refs and text, never ids.
+    expect(conflictCalls().length - calls).toBe(1);
+    const prompt = JSON.parse(conflictCalls().at(-1)!.lastUserMessage!);
+    expect(prompt.candidates[0]).toMatchObject({ ref: 'n1', content: 'The user works at Globex.', existing: [{ ref: 'e1', content: 'The user works at Acme.' }] });
+    expect(conflictCalls().at(-1)!.lastUserMessage).not.toContain(acme.id);
+  });
+
+  it('NOOP: a restatement stores nothing new', async () => {
+    const { report } = await acmeThen('The user is employed by Acme.', { decisions: [{ candidate: 'n1', action: 'noop', target: 'e1' }] });
+
+    expect(report).toMatchObject({ memories: 0, conflicts: { checked: 1, superseded: 0, unchanged: 1, invalid: 0 } });
+    expect(await active()).toEqual(['The user works at Acme.']);
+  });
+
+  it('an invalid decision falls back to ADD (a duplicate is recoverable, a lost fact is not)', async () => {
+    const { report } = await acmeThen('The user works at Globex.', { decisions: [{ candidate: 'n1', action: 'update', target: 'e9' }] });
+
+    expect(report.conflicts).toEqual({ checked: 1, superseded: 0, unchanged: 0, invalid: 1 });
+    expect((await active()).sort()).toEqual(['The user works at Acme.', 'The user works at Globex.']);
+  });
+
+  it('gate: nothing similar stored → no LLM call, plain add', async () => {
+    // Job facts point along axis 0, everything else along axis 1: similarity 0.
+    const dir = (i: number) => Array.from({ length: 1024 }, (_, j) => (j === i ? 1 : 0));
+    embed = (call) => ({ embeddings: call.values.map((v) => dir(/Acme|Globex/.test(v) ? 0 : 1)) });
+    const calls = conflictCalls().length;
+
+    await seed(['USER', 'I work at Acme.']);
+    answer = answers(extraction({ memories: [fact('The user works at Acme.')] }));
+    await run();
+    await seed(['USER', 'I adopted a dog.']);
+    answer = answers(extraction({ memories: [fact('The user adopted a dog.')] }));
+    const [report] = await run();
+
+    expect(conflictCalls().length).toBe(calls);
+    expect(report!.conflicts).toBeUndefined();
+    expect(await active()).toEqual(['The user works at Acme.', 'The user adopted a dog.']);
+  });
+
+  it('a failed conflict call fails the conversation: nothing stored, retried next run', async () => {
+    await seed(['USER', 'I work at Acme.']);
+    answer = answers(extraction({ memories: [fact('The user works at Acme.')] }));
+    await run();
+    const b = await seed(['USER', 'I joined Globex.']);
+    const ok = answers(extraction({ memories: [fact('The user works at Globex.')] }), 'News.', {
+      decisions: [{ candidate: 'n1', action: 'update', target: 'e1' }],
+    });
+    answer = (call) => (isConflict(call) ? providerError(400) : ok(call));
+
+    expect(await run()).toEqual([{ conversationId: b, status: 'failed' }]);
+    expect(await active()).toEqual(['The user works at Acme.']);
+    expect((await conversation(b)).processedUpTo).toBe(0);
+
+    answer = ok;
+    expect((await run())[0]!.conflicts?.superseded).toBe(1);
+    expect(await active()).toEqual(['The user works at Globex.']);
+  });
+
+  it('more than 6 gated candidates are split over several calls; decisions map back in order', async () => {
+    await seed(['USER', 'I work at Acme.']);
+    answer = answers(extraction({ memories: [fact('The user works at Acme.')] }));
+    await run();
+    const calls = conflictCalls().length;
+    await seed(['USER', 'Lots of news.']);
+    const seven = Array.from({ length: 7 }, (_, i) => fact(`The user works at company ${i + 1}.`));
+    const ok = answers(extraction({ memories: seven }), 'News.');
+    // Each call: n1 is a noop; the rest are adds. So the 1st and the 7th candidate are noops.
+    answer = (call) => (isConflict(call) ? { object: { decisions: [{ candidate: 'n1', action: 'noop', target: 'e1' }] } } : ok(call));
+
+    const [report] = await run();
+    expect(conflictCalls().length - calls).toBe(2);
+    expect(conflictCalls().slice(-2).map((c) => JSON.parse(c.lastUserMessage!).candidates.length)).toEqual([6, 1]);
+    expect(report!.conflicts).toEqual({ checked: 7, superseded: 0, unchanged: 2, invalid: 0 });
+    const stored = (await active()).filter((c) => c.includes('company'));
+    expect(stored.sort()).toEqual([2, 3, 4, 5, 6].map((i) => `The user works at company ${i}.`));
+  });
+
+  it('an embedding outage skips the check: the fact is added, no LLM call', async () => {
+    await seed(['USER', 'I work at Acme.']);
+    answer = answers(extraction({ memories: [fact('The user works at Acme.')] }));
+    await run();
+    embed = () => providerError(504);
+    const calls = conflictCalls().length;
+    await seed(['USER', 'I joined Globex.']);
+    answer = answers(extraction({ memories: [fact('The user works at Globex.')] }));
+
+    expect((await run())[0]).toMatchObject({ status: 'processed', memories: 1 });
+    expect(conflictCalls().length).toBe(calls);
+    expect(await active()).toHaveLength(2);
   });
 });
 

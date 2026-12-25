@@ -148,7 +148,7 @@ Rules:
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/processing/run` | Trigger the memory batch manually (dev only). Queues a run, answers when done: `{ conversations: [{ conversationId, status, range?, memories?, rejected? }], embedded }` |
+| `POST` | `/processing/run` | Trigger the memory batch manually (dev only). Queues a run, answers when done: `{ conversations: [{ conversationId, status, range?, memories?, rejected?, conflicts? }], embedded }` (`conflicts` only when the conflict call ran; `embedded` counts vectors stored at commit + by the pass) |
 
 ### 2.4 Operational
 

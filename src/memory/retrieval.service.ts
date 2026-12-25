@@ -43,7 +43,7 @@ export class RetrievalService {
     const { embeddings } = await this.ai.embedMany({ label: 'query-embedding', values });
     const best = new Map<string, RetrievedMemory>();
     for (const embedding of embeddings)
-      for (const row of await this.search(toSql(toVector(embedding)), k))
+      for (const row of await this.nearest(toVector(embedding), k))
         if ((best.get(row.id)?.similarity ?? -Infinity) < row.similarity) best.set(row.id, row);
     return [...best.values()]
       .filter((r) => r.similarity >= minSimilarity)
@@ -51,8 +51,11 @@ export class RetrievalService {
       .slice(0, k);
   }
 
+  // The k memories closest to a vector, with the filters above. Also used by the batch's conflict check
+  // (conflict.ts), so a superseded or procedural memory is never a conflict neighbor either.
   // Plain ORDER BY distance LIMIT k: the shape HNSW serves.
-  private search(q: string, k: number) {
+  nearest(vector: number[], k: number) {
+    const q = toSql(vector);
     return this.prisma.$queryRaw<RetrievedMemory[]>`
       SELECT id, type::text AS type, content, importance, "createdAt",
              1 - (embedding <=> ${q}::vector) AS similarity

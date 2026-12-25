@@ -1,0 +1,146 @@
+{
+  "about": "Phase 7 conflict-gate eval (04-memory-system §2.1, B + gate). Existing memories = the `memories` of eval/retrieval-set.json (same persona). Each candidate is a new extracted memory with the decision a good pipeline makes: `update` (replaces `target`), `noop` (restates `target`), `add` (new; related or unrelated). The gate must let every update/noop through to the LLM; letting an add through only costs a call. Candidates are semantic unless `type` says episodic; the existing memories moved, marathon and trip are episodic (set in the script). `npm run eval:conflict -- --llm` also sends the gated candidates through the real conflict prompt (1 request, 2 if repaired).",
+  "candidates": [
+    {
+      "expect": "update",
+      "content": "The user lives in Jeddah.",
+      "target": "lives"
+    },
+    {
+      "expect": "update",
+      "content": "The user works as a backend engineer at Initech.",
+      "target": "job"
+    },
+    {
+      "expect": "update",
+      "content": "The user now builds APIs with Go instead of NestJS.",
+      "target": "stack"
+    },
+    {
+      "expect": "update",
+      "content": "The user no longer has a cat.",
+      "target": "cat"
+    },
+    {
+      "expect": "update",
+      "content": "The user now prefers coffee over tea.",
+      "target": "tea"
+    },
+    {
+      "expect": "update",
+      "content": "The user bought a car.",
+      "target": "car"
+    },
+    {
+      "expect": "update",
+      "content": "The user's manager at Globex is now Sara.",
+      "target": "manager"
+    },
+    {
+      "expect": "update",
+      "content": "The user stopped learning Japanese.",
+      "target": "japanese"
+    },
+    {
+      "expect": "update",
+      "content": "The user now runs 10 km every Saturday morning.",
+      "target": "running"
+    },
+    {
+      "expect": "update",
+      "content": "The user has a daughter.",
+      "target": "kids"
+    },
+    {
+      "expect": "update",
+      "content": "The user eats meat again.",
+      "target": "vegetarian"
+    },
+    {
+      "expect": "noop",
+      "content": "The user is based in Riyadh.",
+      "target": "lives"
+    },
+    {
+      "expect": "noop",
+      "content": "The user is a backend developer at Globex.",
+      "target": "job"
+    },
+    {
+      "expect": "noop",
+      "content": "The user cannot eat peanuts.",
+      "target": "allergy"
+    },
+    {
+      "expect": "noop",
+      "content": "The user is a vegetarian.",
+      "target": "vegetarian"
+    },
+    {
+      "expect": "noop",
+      "content": "The user was born on March 14.",
+      "target": "birthday"
+    },
+    {
+      "expect": "noop",
+      "content": "The user plays chess on the internet.",
+      "target": "chess"
+    },
+    {
+      "expect": "noop",
+      "content": "The user has a cat called Mishmish.",
+      "target": "cat"
+    },
+    {
+      "expect": "noop",
+      "content": "The user graduated in computer science from Cairo University.",
+      "target": "degree"
+    },
+    {
+      "expect": "add",
+      "content": "The user works remotely on Thursdays."
+    },
+    {
+      "expect": "add",
+      "content": "The user's brother Ali lives in Cairo."
+    },
+    {
+      "expect": "add",
+      "content": "The user is also learning Korean."
+    },
+    {
+      "expect": "add",
+      "content": "The user ran a 10 km race on 2026-11-20.",
+      "type": "episodic"
+    },
+    {
+      "expect": "add",
+      "content": "The user visited Osaka in December 2026.",
+      "type": "episodic"
+    },
+    {
+      "expect": "add",
+      "content": "The user's cat is three years old."
+    },
+    {
+      "expect": "add",
+      "content": "The user uses Redis for caching."
+    },
+    {
+      "expect": "add",
+      "content": "The user is afraid of flying."
+    },
+    {
+      "expect": "add",
+      "content": "The user enjoys hiking in the mountains."
+    },
+    {
+      "expect": "add",
+      "content": "The user speaks French."
+    },
+    {
+      "expect": "add",
+      "content": "The user volunteers at an animal shelter on weekends."
+    }
+  ]
+}

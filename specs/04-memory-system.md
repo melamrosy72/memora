@@ -47,6 +47,19 @@ Every memory carries: `type` (semantic | episodic | procedural), `importance`, a
 
 **Conflict detection approach for semantic memories (implementation in Phase 7):** embed candidate → vector-search top-k similar active memories of the same owner → LLM decides `ADD | UPDATE | NOOP`.
 
+**Call granularity: B + gate (confirmed 2026-12-26).** One LLM call per conversation (at most 6 candidates per call: more make several calls, confirmed 2026-12-26 after 26 candidates exhausted the output tokens on reasoning; `maxOutputTokens` 8 000), and only for candidates whose nearest active non-procedural memory is at or above a similarity bar (the **gate**). Candidates below the bar are `ADD`ed with no call. A conversation with nothing similar costs 0 requests, otherwise 1, against the 50/day cap. Rejected: one call per candidate (3–5 requests per conversation).
+
+Implementation details (proposed):
+- Existing memories go to the model as short refs (`e1`, `e2`), never ids.
+- Each decision is validated: the ref must be one of that candidate's neighbors, `UPDATE` never targets an episodic memory, and an episodic candidate is only `ADD` or `NOOP`. A decision that fails validation falls back to `ADD`, because a duplicate is recoverable and a lost fact is not.
+- A failed call fails the conversation, which is retried next run (ADR-004).
+- Candidates are embedded before the commit and their vectors are stored with them.
+- The bar is measured on `eval/conflict-set.json` (`npm run eval:conflict`): **0.70** (2026-12-26). The lowest real update/noop target scored 0.75, and every target ranked #1, so 3 neighbors are shown. bge-m3 also scores compatible and unrelated facts high (7 of 11 at ≥ 0.70, e.g. "speaks French" vs "learning Japanese" 0.81). So expect about 1 call per conversation with new facts; the gate mainly keeps the prompt small.
+- Real model (2026-12-26, `npm run eval:conflict -- --llm`, free nemotron): **30/30 correct** (11 update with the right target, 8 noop, 11 add; 0 invalid, 0 facts lost, 0 wrong supersedes) in 5 calls of ≤ 6 candidates, 10–26 s each, ≤ 2 084 output tokens (reasoning up to 1 959), so 8 000 leaves ~4× headroom. Caveat: hand-written, clear-cut cases; real extracted text is messier.
+- An embedding outage skips the check: candidates are added and the pass embeds them later (the outage rule above).
+- Not checked: two candidates of the same batch against each other (extraction is told to merge), and a `NOOP` does not add the new message as an extra source of the existing memory.
+- Implemented: `src/memory/conflict.ts`, `ProcessingService.checkConflicts`; the report carries `conflicts: { checked, superseded, unchanged, invalid }` when the call ran.
+
 ### 2.2 Lifecycle — Confirmed ([ADR-003](decisions/ADR-003-memory-lifecycle.md))
 
 Memories are **superseded, never overwritten** by the processing pipeline.
@@ -84,7 +97,7 @@ Rules:
    - insert memories + source links, apply supersedes, upsert conversation summary;
    - `UPDATE conversation SET processedUpTo = M WHERE id = :id AND processedUpTo = W`;
    - if 0 rows updated → rollback (another run already committed this range).
-4. **Embedding pass**, once per run after all conversations (skipped when the run stopped on a rate limit): up to 256 non-procedural memories with `embedding IS NULL`, one `embedMany` call to local Ollama (`bge-m3`, ADR-008), then `UPDATE … SET embedding WHERE id AND embedding IS NULL`. A failure is logged; the rows stay NULL and the next run retries. Changed 2026-12-20 from "embed before the commit": the embedding provider can be down for hours (the free OpenRouter host was, for a day; Ollama can be stopped), and memories must not be lost or re-extracted because of it. Phase 7's conflict check will embed candidates before the commit and can store those vectors directly.
+4. **Embedding pass**, once per run after all conversations (skipped when the run stopped on a rate limit): up to 256 non-procedural memories with `embedding IS NULL`, one `embedMany` call to local Ollama (`bge-m3`, ADR-008), then `UPDATE … SET embedding WHERE id AND embedding IS NULL`. A failure is logged; the rows stay NULL and the next run retries. Changed 2026-12-20 from "embed before the commit": the embedding provider can be down for hours (the free OpenRouter host was, for a day; Ollama can be stopped), and memories must not be lost or re-extracted because of it. Since Phase 7 (2026-12-26) the conflict check embeds candidates before the commit and stores those vectors with them; the pass then only backfills (an outage during the check, older rows, a model switch).
 
 ### Guarantees
 
