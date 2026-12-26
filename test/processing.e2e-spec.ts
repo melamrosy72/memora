@@ -61,7 +61,7 @@ const answers =
   (call: FakeModelCall) =>
     isExtraction(call) ? { object: output } : isConflict(call) ? { object: conflict } : summary;
 const fact = (content: string, sources = ['m1']) => ({ sources, content, type: 'semantic' as const, importance: 4 });
-const noRejects = { unknownRef: 0, assistantRef: 0, badContent: 0, duplicateKey: 0 };
+const noRejects = { unknownRef: 0, assistantRef: 0, badContent: 0, duplicateKey: 0, suspect: 0 };
 
 beforeAll(async () => {
   userId = crypto.randomUUID();
