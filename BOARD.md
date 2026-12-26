@@ -87,10 +87,11 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 - [x] Delete, restore (swap, follows the chain to the active memory), `GET /memories/:id` with sources
 - [x] Extraction-quality and dedupe eval sets: conflict 30/30 (`eval:conflict`), extraction 13/14 facts, 0 flipped, 0 forbidden (`eval:extraction`)
 - [x] Retrieval query option D: 14 follow-up + topic-change eval cases (A 86%, B 93%, D 100%), two searches merged by best similarity (03-architecture §1.5)
-- [ ] **→** Deferred items only where data justifies (pre-filter, chunking, importance policy)
+- [x] Deferred items only where data justifies: reviewed 2026-12-26, none justified; chunking closed (built in Phase 4)
+- [x] `stages/phase-7-flow.md`
 
 ## Phase 8 · Production Readiness
-- [ ] Memory-poisoning / prompt-injection test suite
+- [ ] **→** Memory-poisoning / prompt-injection test suite
 - [ ] Observability: LLM call traces, batch run reports
 - [ ] Cost review; prompt caching where the provider supports it
 - [ ] Dockerize app + CI

@@ -139,11 +139,12 @@ Rules:
 
 ## Deferred
 
+Reviewed 2026-12-26 (end of Phase 7) against the eval data: none is justified yet. Chunking is closed: it was built in Phase 4.
+
 | Item | Revisit when |
 |---|---|
-| Deterministic pre-filter to skip trivial conversations | Phase 4 (implementation decision) |
-| Chunking for conversations over the extraction context budget | Phase 4 |
-| Stricter policy for procedural / high-importance memories (higher confidence, user confirmation) | Phase 7 |
+| Deterministic pre-filter to skip trivial conversations (small talk costs 1 extraction request and stores nothing, eval 2026-12-26) | The daily cap is hit by normal use, not by evals |
+| Stricter policy for procedural / high-importance memories (higher confidence, user confirmation) | A wrong preference is seen in practice (eval 2026-12-26: 14/14 preference cases right, a one-off request correctly ignored) |
 | Model tiering: cheap extractor + strong verifier for high-impact memories | Cost or quality data justifies it |
 | Pre-extraction importance classifier | Multi-user or bulk history import. Must skip content, never route it to a lossy path |
 | Summary as an episodic retrieval source | After basic retrieval works |
