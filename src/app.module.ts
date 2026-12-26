@@ -9,13 +9,19 @@ import { HealthController } from './health/health.controller.js';
 import { ConversationsModule } from './conversations/conversations.module.js';
 import { aiOptions } from './llm/ai-options.js';
 import { MemoryModule } from './memory/memory.module.js';
+import { ObservabilityModule } from './observability/observability.module.js';
+import { TracesService } from './observability/traces.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { UserModule } from './user/user.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema }),
-    AiModule.forRootAsync({ isGlobal: true, inject: [ConfigService], useFactory: aiOptions }),
+    AiModule.forRootAsync({
+      isGlobal: true,
+      inject: [ConfigService, TracesService],
+      useFactory: (config: ConfigService<Env, true>, traces: TracesService) => aiOptions(config, fetch, traces),
+    }),
     BullModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => ({
@@ -24,6 +30,7 @@ import { UserModule } from './user/user.module.js';
       }),
     }),
     PrismaModule,
+    ObservabilityModule,
     UserModule,
     ConversationsModule,
     MemoryModule,

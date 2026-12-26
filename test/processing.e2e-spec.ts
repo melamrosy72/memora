@@ -139,7 +139,7 @@ describe('POST /processing/run', () => {
     const output = extraction({ memories: [fact('The user lives in Lisbon.')] });
     answer = (call) => (isExtraction(call) ? { object: output } : providerError(400)); // summary fails
 
-    expect(await run()).toEqual([{ conversationId: id, status: 'failed' }]);
+    expect(await run()).toEqual([{ conversationId: id, status: 'failed', errorClass: 'AiModelError(400)' }]);
     expect(await memories()).toEqual([]);
     expect((await conversation(id)).processedUpTo).toBe(0);
 
@@ -171,7 +171,7 @@ describe('POST /processing/run', () => {
     const calls = model.calls.length;
 
     expect(await run()).toEqual([
-      { conversationId: a, status: 'failed' },
+      { conversationId: a, status: 'failed', errorClass: 'AiModelError(429)' },
       { conversationId: b, status: 'notRun' },
     ]);
     expect(model.calls.length - calls).toBe(1);
@@ -292,7 +292,7 @@ describe('embedding pass', () => {
 
     embed = vectors;
     const extractions = model.calls.filter(isExtraction).length;
-    expect(await runFull()).toEqual({ conversations: [], embedded: 1 });
+    expect(await runFull()).toEqual({ runId: expect.any(String), conversations: [], embedded: 1 });
     expect(model.calls.filter(isExtraction).length).toBe(extractions);
     expect((await stored()).map((r) => r.dims)).toEqual([1024]);
   });
@@ -373,7 +373,7 @@ describe('conflict check (B + gate)', () => {
     });
     answer = (call) => (isConflict(call) ? providerError(400) : ok(call));
 
-    expect(await run()).toEqual([{ conversationId: b, status: 'failed' }]);
+    expect(await run()).toEqual([{ conversationId: b, status: 'failed', errorClass: 'AiModelError(400)' }]);
     expect(await active()).toEqual(['The user works at Acme.']);
     expect((await conversation(b)).processedUpTo).toBe(0);
 

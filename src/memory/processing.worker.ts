@@ -1,7 +1,7 @@
 import { InjectQueue, Processor, QueueEventsHost, QueueEventsListener, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Queue } from 'bullmq';
+import type { Job, Queue } from 'bullmq';
 import type { Env } from '../config/env.js';
 import { ProcessingService, type RunReport } from './processing.service.js';
 
@@ -20,8 +20,9 @@ export class ProcessingWorker extends WorkerHost {
     super();
   }
 
-  process(): Promise<RunReport> {
-    return this.processing.run();
+  // A job created by the daily scheduler carries its repeatJobKey; a manual one (runNow) does not.
+  process(job: Job): Promise<RunReport> {
+    return this.processing.run(job.repeatJobKey ? 'SCHEDULED' : 'MANUAL');
   }
 }
 

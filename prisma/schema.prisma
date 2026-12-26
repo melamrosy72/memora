@@ -29,6 +29,7 @@ model Conversation {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   messages         Message[]
+  llmCalls         LlmCall[]
 
   @@index([userId, updatedAt])
 }
@@ -43,6 +44,7 @@ model Message {
   content        String
   createdAt      DateTime       @default(now())
   memorySources  MemorySource[]
+  llmCalls       LlmCall[]
 
   @@unique([conversationId, seq])
 }
@@ -60,21 +62,21 @@ enum MessageStatus {
 }
 
 model Memory {
-  id             String         @id @default(uuid())
+  id             String                       @id @default(uuid())
   userId         String
-  user           User           @relation(fields: [userId], references: [id])
+  user           User                         @relation(fields: [userId], references: [id])
   type           MemoryType
   content        String // atomic, self-contained statement (ADR-002)
   importance     Int // 1–5, CHECK in migration
   prefKey        String? // PROCEDURAL only (ADR-005)
   prefValue      String? // PROCEDURAL only, enum-validated in app
-  status         MemoryStatus   @default(ACTIVE)
+  status         MemoryStatus                 @default(ACTIVE)
   supersededById String?
-  supersededBy   Memory?        @relation("Supersede", fields: [supersededById], references: [id], onDelete: SetNull)
-  supersedes     Memory[]       @relation("Supersede")
+  supersededBy   Memory?                      @relation("Supersede", fields: [supersededById], references: [id], onDelete: SetNull)
+  supersedes     Memory[]                     @relation("Supersede")
   sources        MemorySource[]
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  createdAt      DateTime                     @default(now())
+  updatedAt      DateTime                     @updatedAt
   // ADR-008: bge-m3 (local Ollama), 1024 dims, L2-normalized. Null = not embedded yet (backfilled by the
   // batch; a model switch clears and re-embeds). Raw SQL only: Prisma cannot read or write this type.
   embedding      Unsupported("vector(1024)")?
@@ -100,4 +102,71 @@ model MemorySource {
   message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   @@id([memoryId, messageId])
+}
+
+// Observability (Phase 8 step 2, option B: DB tables). One row per model or embedding call; metadata
+// only, never prompt or answer content (03-architecture §3). Append-only. Links come from the trace
+// context (src/llm/trace-context.ts); SetNull so a trace outlives the row it points at.
+model LlmCall {
+  id                String         @id @default(uuid())
+  createdAt         DateTime       @default(now())
+  kind              LlmCallKind
+  label             String // chat · extraction · summary · conflict · retrieval · eval-…
+  outcome           LlmCallOutcome
+  errorClass        String? // FAILED only: the error's class name, never its message
+  model             String?
+  attempt           Int? // OK: the attempt that answered (2 = one failed before it); EMBED: attempts made
+  stream            Boolean?
+  inputTokens       Int?
+  cachedInputTokens Int? // part of inputTokens read from the provider's prompt cache (0 = none reported)
+  outputTokens      Int?
+  reasoningTokens   Int?
+  finishReason      String?
+  durationMs        Int?
+  runId             String?
+  run               ProcessingRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  conversationId    String?
+  conversation      Conversation?  @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  messageId         String?
+  message           Message?       @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([runId])
+  @@index([conversationId, createdAt])
+  @@index([messageId])
+}
+
+enum LlmCallKind {
+  GENERATE
+  EMBED
+}
+
+enum LlmCallOutcome {
+  OK
+  FAILED
+}
+
+// One row per batch run (ADR-007 job). `report` = the RunReport the endpoint returns: counts only.
+model ProcessingRun {
+  id         String              @id @default(uuid())
+  trigger    ProcessingTrigger
+  status     ProcessingRunStatus @default(RUNNING)
+  startedAt  DateTime            @default(now())
+  finishedAt DateTime?
+  report     Json?
+  errorClass String?
+  llmCalls   LlmCall[]
+
+  @@index([startedAt])
+}
+
+enum ProcessingTrigger {
+  MANUAL
+  SCHEDULED
+}
+
+enum ProcessingRunStatus {
+  RUNNING
+  DONE
+  FAILED
 }

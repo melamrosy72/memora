@@ -1,6 +1,7 @@
 import { AiService } from '@nestjs/ai';
 import { Injectable } from '@nestjs/common';
 import type { MemoryType } from '../generated/prisma/enums.js';
+import { TracesService } from '../observability/traces.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentUserService } from '../user/current-user.service.js';
 import { toSql, toVector } from './embedding.js';
@@ -26,6 +27,7 @@ export class RetrievalService {
     private readonly prisma: PrismaService,
     private readonly ai: AiService,
     private readonly user: CurrentUserService,
+    private readonly traces: TracesService,
   ) {}
 
   // THE retrieval path (04-memory-system §2.2 rules 2–4): every memory that reaches a prompt by
@@ -40,7 +42,9 @@ export class RetrievalService {
   async retrieve(queries: string | string[], k = RETRIEVAL_K, minSimilarity = MIN_SIMILARITY): Promise<RetrievedMemory[]> {
     const values = typeof queries === 'string' ? [queries] : queries;
     if (values.length === 0) return [];
-    const { embeddings } = await this.ai.embedMany({ label: 'query-embedding', values });
+    const { embeddings } = await this.traces.failing('query-embedding', 'EMBED', () =>
+      this.ai.embedMany({ label: 'query-embedding', values }),
+    );
     const best = new Map<string, RetrievedMemory>();
     for (const embedding of embeddings)
       for (const row of await this.nearest(toVector(embedding), k))

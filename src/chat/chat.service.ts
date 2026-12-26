@@ -4,6 +4,8 @@ import type { Response } from 'express';
 import type { MessageStatus } from '../generated/prisma/enums.js';
 import { fitToBudget } from '../conversations/history.js';
 import { MessagesService } from '../conversations/messages.service.js';
+import { withTrace } from '../llm/trace-context.js';
+import { TracesService } from '../observability/traces.service.js';
 import { RetrievalService } from '../memory/retrieval.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { historyBudget } from './budget.js';
@@ -26,6 +28,7 @@ export class ChatService implements OnApplicationBootstrap {
     private readonly messages: MessagesService,
     private readonly prisma: PrismaService,
     private readonly retrieval: RetrievalService,
+    private readonly traces: TracesService,
   ) {}
 
   // Startup recovery (03-architecture §2.1): a STREAMING row left by a crash or restart has no
@@ -52,6 +55,11 @@ export class ChatService implements OnApplicationBootstrap {
       { role: 'ASSISTANT', content: '', status: 'STREAMING' },
     ]);
 
+    // Every model and embedding call of this reply is traced to the assistant row (Phase 8 step 2).
+    return withTrace({ conversationId, messageId: placeholder.id }, () => this.reply(conversationId, placeholder, res));
+  }
+
+  private async reply(conversationId: string, placeholder: { id: string; seq: number }, res: Response): Promise<void> {
     // Decision A: a client that goes away aborts the model call (no tokens spent on unread output).
     // 'close' also fires after a normal end; writableFinished tells the two apart.
     const abort = new AbortController();
@@ -96,6 +104,8 @@ export class ChatService implements OnApplicationBootstrap {
       await this.finalize(placeholder.id, 'COMPLETED', text);
     } catch (error) {
       await collected;
+      // A Stop (client gone) is not a failed model call; anything the AI layer threw is.
+      if (!abort.signal.aborted) void this.traces.failed('chat', 'GENERATE', error);
       await this.finalize(placeholder.id, abort.signal.aborted ? 'INTERRUPTED' : 'FAILED', text);
       // Failed before the first chunk: nothing was sent, so answer with a proper status.
       // Error detail stays server-side (it may echo provider responses).
