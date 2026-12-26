@@ -60,7 +60,7 @@ Evidence:
 - When unsure, leave it out. Empty lists are a valid answer.
 
 "memories": facts about the user worth knowing in a future, unrelated conversation.
-- One claim per memory. Split compound statements.
+- One claim per memory. Split compound statements, including a job and a place, or a feeling and a habit, in one sentence: "I'm a teacher in Tanta" → "The user works as a teacher." + "The user lives in Tanta."; "I never eat sushi, I can't stand it" → "The user does not eat sushi." + "The user dislikes sushi." A later change to one claim must not erase the other.
 - Self-contained: start with "The user"; no pronouns or "this/that" pointing into the conversation.
 - Keep qualifiers: hedges ("is considering"), negation ("does not"), and time. Turn relative time into dates using the message's "date" ("last month" in a message dated 2026-05-20 → "in April 2026").
 - Write in English, whatever language the user wrote in.
@@ -102,7 +102,9 @@ export async function extractMemories(
     prompt,
     schema: extractionSchema,
     label: 'extraction',
-    maxOutputTokens: 4000, // reasoning tokens count against it
+    // Reasoning tokens count against it. The eval (2026-12-26) saw 3 071 output tokens (3 014 reasoning) for a
+    // one-sentence message, so 4 000 left little room for a long batch; same headroom as the conflict call.
+    maxOutputTokens: 8000,
     retry: BACKGROUND_RETRY,
   });
   return { output: object, refs };

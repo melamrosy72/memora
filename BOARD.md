@@ -85,9 +85,9 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 - [x] Conflict pipeline: B + gate (0.70, `npm run eval:conflict`), one LLM call per conversation, `ADD / UPDATE / NOOP` validated, fallback ADD (`src/memory/conflict.ts`)
 - [x] Procedural same-key supersede (done early in Phase 4 step 4: the unique index requires it)
 - [x] Delete, restore (swap, follows the chain to the active memory), `GET /memories/:id` with sources
-- [ ] **→** Extraction-quality and dedupe eval sets (dedupe/conflict: done, `eval/conflict-set.json`, real model 30/30; extraction quality: open)
+- [x] Extraction-quality and dedupe eval sets: conflict 30/30 (`eval:conflict`), extraction 13/14 facts, 0 flipped, 0 forbidden (`eval:extraction`)
 - [x] Retrieval query option D: 14 follow-up + topic-change eval cases (A 86%, B 93%, D 100%), two searches merged by best similarity (03-architecture §1.5)
-- [ ] Deferred items only where data justifies (pre-filter, chunking, importance policy)
+- [ ] **→** Deferred items only where data justifies (pre-filter, chunking, importance policy)
 
 ## Phase 8 · Production Readiness
 - [ ] Memory-poisoning / prompt-injection test suite

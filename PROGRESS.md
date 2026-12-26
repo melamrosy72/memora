@@ -5,7 +5,7 @@
 
 ## ▶ Resume here
 
-**Next action:** Phase 7: extraction-quality eval set (the dedupe/conflict half is done). Done 2026-12-26: `GET /memories/:id` (sources with message text), `DELETE` (hard), `POST /memories/:id/restore` (swap with the memory active now; follows the chain), 9 e2e tests; uncommitted. Committed: option D (`df2554d`), conflict pipeline (`e2407df`, real model 30/30). Branch `feat/phase-7-lifecycle`.
+**Next action:** commit (extraction eval + prompt fix), then the last Phase 7 item (deferred items only where data justifies) and `stages/phase-7-flow.md`. Done 2026-12-26: extraction-quality eval (scoring D), atomicity example (held out from the eval); full re-run on the new prompt 15/15 facts, 0 flipped, 0 forbidden, 1 mild over-split; extraction `maxOutputTokens` 8 000. Free requests: about 40 of 50 used on 2026-12-26 (OpenRouter `GET /api/v1/key` → `free_model_daily_requests`). Committed: option D (`df2554d`), conflict (`e2407df`), memory endpoints (`6994abc`). Branch `feat/phase-7-lifecycle`.
 **Embeddings run on local Ollama** (ADR-008): start Ollama before `npm run start:dev` / the batch; `ollama pull bge-m3` once. Real-model check done 2026-12-21: dev memories backfilled (1024 dims, norm 1), eval recall@5 99%.
 
 **Reasoning in the client (confirmed 2026-12-09, applied later):** option A, don't send the model's reasoning to the browser. **Not applied yet:** you want to keep seeing reasoning while developing; apply only when you ask. Mechanism when applied: filter server-side in `ChatService.send` (AI SDK `sendReasoning: false` on the UI stream; check current docs). The model still generates and counts reasoning tokens either way.
@@ -76,7 +76,7 @@ npm run start:dev               # app → http://localhost:3000/health
 |---|---|
 | Circuit breaker after a daily 429 (skip calls until 00:00 UTC instead of a fast-failing request each time) | Daily cap is hit in practice |
 | Generation that keeps running after the tab closes (ChatGPT style): relay + 409 while generating + stop endpoint. Re-confirmed 2026-12-08: keep abort on disconnect | Answers get lost to closed tabs in practice |
-| Daily request counter vs the 50/day cap (OpenRouter `GET /api/v1/key` → `free_model_daily_requests`) | Cap hit during Phase 4/7 eval work |
+| Daily request counter vs the 50/day cap (OpenRouter `GET /api/v1/key` → `free_model_daily_requests`: `{ used, limit, remaining }`, checked by hand 2026-12-26) | Cap hit during eval work, or before an eval run that needs many requests |
 | Hide reasoning from the browser (decision A confirmed, see Resume here) | You ask for it |
 | Poison-pill conversation (fails on every run, burns 2–4 requests each time): failure counter column + skip after N | Logs show the same conversation failing across runs |
 | Query-embedding fail-fast on the chat path: today a hung Ollama can delay a reply up to ~2 min (60 s timeout × 2 attempts) before the no-memory fallback. A short timeout conflicts with the 4–7 s cold start, so set `OLLAMA_KEEP_ALIVE` first | A reply is visibly slow with Ollama down or hung |

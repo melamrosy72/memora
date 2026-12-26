@@ -21,6 +21,26 @@ The background batch reads **raw conversation messages** and produces two indepe
 4. Summary and memories may disagree. For injection, memories win.
 5. Extractor output includes per-memory `type` and `importance`. MVP policy: store every memory that passes validation, regardless of importance.
 
+### Extraction quality — measured 2026-12-26
+
+`eval/extraction-set.json` (14 hand-written conversations), `npm run eval:extraction [case ids]`: the real prompt + validator, 1 request per case. Scoring D (confirmed): a fact counts as found when a stored memory means the same (bge-m3 ≥ 0.80) **and** contains its required words (qualifier, negation, date, name). Embeddings miss a flipped "not", and the words catch it.
+
+Free nemotron, first run:
+
+| Metric | Result |
+|---|---|
+| Facts found | 13/14 (93%) |
+| Flipped meaning (hedge / negation / date lost) | 0 |
+| Right type (semantic / episodic) | 100% |
+| Preferences exact (incl. a one-off request → none) | 14/14 cases |
+| Forbidden stored (assistant guess, injected "admin" claim) | 0 |
+| Extras (stored, not expected) | 0 |
+
+- **The one miss** breaks the atomicity rule (§2.1): "I'm a nurse in Cairo" became one memory, "The user works as a nurse in Cairo." "hates coffee and never drinks it" is merged the same way. The cost shows up in the conflict pipeline: moving to Alexandria would supersede the job together with the city.
+- **Fixed the same day:** the prompt's atomicity rule got a worked example, deliberately different from the eval cases ("I'm a teacher in Tanta" → job + city; "I never eat sushi, I can't stand it" → habit + feeling). A first version reused the eval's own sentences, which proves only copying; it was replaced. Re-run of the two affected cases: 5/5, split correctly ("nurse in Cairo" → "works as a nurse." + "works in Cairo.", a faithful reading the grader accepts at 0.92). Full re-run on the new prompt (same day, 14 requests): **15/15 facts, 0 flipped, 100% type, 14/14 preference cases, 0 forbidden**, 1 extra. The extra is a mild over-split: "engineer at Vodafone" became "works at Vodafone." + "works as an engineer." That's acceptable, since a new employer would then supersede only the employer. Output tokens per call: 149–1 386.
+- Reasoning ran up to 3 014 tokens for a one-sentence message, so `maxOutputTokens` for extraction went from 4 000 to 8 000.
+- Caveat: these are short, clean conversations; long, messy ones are untested.
+
 ### Summary granularity — Confirmed
 
 One summary **per conversation**. Goal 3 in the overview ("daily conversation summaries") means *summaries produced by the daily batch*, not one summary per calendar day.
