@@ -12,6 +12,7 @@ describe('envSchema', () => {
   it('applies defaults', () => {
     expect(envSchema.parse(base)).toEqual({
       PORT: 3000,
+      HOST: '127.0.0.1',
       LOG_LEVEL: 'log',
       OLLAMA_URL: 'http://localhost:11434',
       REDIS_HOST: 'localhost',
@@ -29,6 +30,15 @@ describe('envSchema', () => {
     expect(envSchema.safeParse({ ...base, LOG_LEVEL: 'info' }).success).toBe(
       false,
     );
+  });
+
+  it('accepts an IP or localhost as HOST and rejects anything else', () => {
+    for (const HOST of ['0.0.0.0', '127.0.0.1', '::1', 'localhost']) {
+      expect(envSchema.safeParse({ ...base, HOST }).success).toBe(true);
+    }
+    for (const HOST of ['', '127.0.0.1:3000', 'my host', '0.0.0.0 ']) {
+      expect(envSchema.safeParse({ ...base, HOST }).success).toBe(false);
+    }
   });
 
   it('coerces PORT from string', () => {
