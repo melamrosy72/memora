@@ -3,6 +3,7 @@ import type { AiCallOptions, AiModuleOptions, AiUsageEvent } from '@nestjs/ai';
 import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
+import type { TracesService } from '../observability/traces.service.js';
 
 // Also the key under which providerOptions are merged into the request body.
 const PROVIDER = 'openrouter';
@@ -13,10 +14,12 @@ const logger = new Logger('Llm');
 export const EMBEDDING_MODEL = 'bge-m3';
 
 // OpenRouter through its OpenAI-compatible API (ADR-006).
-// `fetchFn` is the HTTP layer; tests pass a fake one.
+// `fetchFn` is the HTTP layer; tests pass a fake one. `traces` stores one LlmCall row per call
+// (Phase 8 step 2); without it (unit tests) only the log line is written.
 export function aiOptions(
   config: ConfigService<Env, true>,
   fetchFn: typeof fetch = fetch,
+  traces?: TracesService,
 ): AiModuleOptions {
   const openrouter = createOpenAICompatible({
     name: PROVIDER,
@@ -48,10 +51,12 @@ export function aiOptions(
     embeddingModels: { default: ollama.embeddingModel(EMBEDDING_MODEL) },
     // Local and uncapped, but the first call after Ollama starts loads the model (seconds).
     embeddingDefaults: { timeout: '60s', retry: { attempts: 2, backoff: { maxDelay: '10s' } } },
-    onEmbeddingUsage: (e) =>
+    onEmbeddingUsage: (e) => {
       logger.log(
         `call=${e.label ?? 'unlabeled'} model=${e.model.modelId} inputs=${e.inputCount} tokens=${e.usage.tokens} attempts=${e.attempts} ${Math.round(e.durationMs)}ms`,
-      ),
+      );
+      return traces?.embeddingUsage(e);
+    },
     defaults: {
       // Per attempt: the whole answer for generateText/generateObject, the first chunk for streamText.
       timeout: '60s',
@@ -65,7 +70,10 @@ export function aiOptions(
     },
     // Tokens only: the free model costs $0. Add `pricing` to the model when switching to a paid
     // one and @nestjs/ai reports `cost` too.
-    onUsage: (event) => logger.log(formatUsage(event)),
+    onUsage: (event) => {
+      logger.log(formatUsage(event));
+      return traces?.usage(event);
+    },
   };
 }
 

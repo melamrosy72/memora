@@ -1,9 +1,12 @@
-import { AiModelError, AiService } from '@nestjs/ai';
-import { Injectable, Logger } from '@nestjs/common';
-import { APICallError } from 'ai';
+import { AiService } from '@nestjs/ai';
+import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { estimateTokens } from '../conversations/history.js';
+import { errorName, isRateLimited } from '../llm/errors.js';
 import { MessagesService } from '../conversations/messages.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import type { ProcessingTrigger } from '../generated/prisma/enums.js';
+import { withTrace } from '../llm/trace-context.js';
+import { TracesService } from '../observability/traces.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentUserService } from '../user/current-user.service.js';
 import { CONFLICT_GATE, CONFLICT_NEIGHBORS, resolveConflicts, type ConflictItem, type Decision } from './conflict.js';
@@ -28,6 +31,7 @@ export interface ConversationReport {
   // concurrent: another run committed this range first · failed: retried by the next run ·
   // notRun: the run stopped on a rate limit before reaching it
   status: 'processed' | 'waiting' | 'concurrent' | 'failed' | 'notRun';
+  errorClass?: string; // failed only: errorName(), never the message
   range?: { from: number; to: number }; // (W, M]
   memories?: number; // stored: added + updated (a NOOP stores nothing)
   rejected?: Record<RejectReason, number>;
@@ -43,6 +47,7 @@ interface Planned {
 }
 
 export interface RunReport {
+  runId?: string; // the ProcessingRun row (Phase 8 step 2); its LlmCall rows carry the same id
   conversations: ConversationReport[];
   embedded: number; // memories that got their vector in this run: at commit (conflict check) + the pass
 }
@@ -50,8 +55,9 @@ export interface RunReport {
 // The memory batch (ADR-004): per conversation, LLM work outside any transaction, then memories,
 // summary and watermark in one transaction guarded by `processedUpTo = W`.
 @Injectable()
-export class ProcessingService {
+export class ProcessingService implements OnApplicationBootstrap {
   private readonly logger = new Logger(ProcessingService.name);
+  private readonly bootedAt = new Date();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -59,11 +65,47 @@ export class ProcessingService {
     private readonly messages: MessagesService,
     private readonly user: CurrentUserService,
     private readonly retrieval: RetrievalService,
+    private readonly traces: TracesService,
   ) {}
+
+  // A crash mid-run leaves its ProcessingRun RUNNING forever. Only rows started before this boot: BullMQ
+  // may already be re-running the stalled job, and that run's row is live. Single instance assumed,
+  // like the chat's startup recovery.
+  async onApplicationBootstrap() {
+    const { count } = await this.prisma.processingRun.updateMany({
+      where: { status: 'RUNNING', startedAt: { lt: this.bootedAt } },
+      data: { status: 'FAILED', finishedAt: new Date(), errorClass: 'Interrupted' },
+    });
+    if (count > 0) this.logger.warn(`Marked ${count} interrupted processing run(s) as FAILED`);
+  }
+
+  // One ProcessingRun row per run (Phase 8 step 2): RUNNING → DONE with the report, or FAILED with the
+  // error class. Every model call of the run is traced to it. Finishing the row is best effort: the
+  // run's work is already committed, so a failed bookkeeping write must not fail the job.
+  async run(trigger: ProcessingTrigger = 'MANUAL'): Promise<RunReport> {
+    const { id: runId } = await this.prisma.processingRun.create({ data: { trigger }, select: { id: true } });
+    let report: RunReport;
+    try {
+      report = { runId, ...(await withTrace({ runId }, () => this.runConversations())) };
+    } catch (error) {
+      await this.finishRun(runId, { status: 'FAILED', errorClass: errorName(error) });
+      throw error;
+    }
+    await this.finishRun(runId, { status: 'DONE', report: report as unknown as Prisma.InputJsonObject });
+    return report;
+  }
+
+  private async finishRun(id: string, data: Prisma.ProcessingRunUpdateInput) {
+    try {
+      await this.prisma.processingRun.update({ where: { id }, data: { ...data, finishedAt: new Date() } });
+    } catch (error) {
+      this.logger.warn(`run=${id} not finished in the DB: ${errorName(error)}`);
+    }
+  }
 
   // Each conversation is its own unit: a failure is logged and the run moves on, except a rate
   // limit, which every later call would hit too (decision C, 2026-12-18).
-  async run(): Promise<RunReport> {
+  private async runConversations(): Promise<RunReport> {
     const pending = await this.prisma.conversation.findMany({
       where: { userId: this.user.id, lastSeq: { gt: this.prisma.conversation.fields.processedUpTo } },
       orderBy: { updatedAt: 'asc' },
@@ -74,14 +116,14 @@ export class ProcessingService {
     let embedded = 0;
     for (const [i, c] of pending.entries()) {
       try {
-        const [report, vectors] = await this.process(c.id, c.processedUpTo);
+        const [report, vectors] = await withTrace({ conversationId: c.id }, () => this.process(c.id, c.processedUpTo));
         reports.push(report);
         embedded += vectors;
       } catch (error) {
         const stop = isRateLimited(error);
         // Error class only: messages can carry model output (logging rule, 03-architecture §3).
         this.logger.error(`conversation=${c.id} failed: ${errorName(error)}${stop ? ', rate limited: stopping the run' : ''}`);
-        reports.push({ conversationId: c.id, status: 'failed' });
+        reports.push({ conversationId: c.id, status: 'failed', errorClass: errorName(error) });
         if (stop) {
           reports.push(...pending.slice(i + 1).map((p) => ({ conversationId: p.id, status: 'notRun' as const })));
           return { conversations: reports, embedded }; // skip the pass: its call would hit the same limit
@@ -102,7 +144,7 @@ export class ProcessingService {
       ORDER BY "createdAt", id LIMIT ${EMBED_BATCH}`;
     if (rows.length === 0) return 0;
     try {
-      const vectors = await embedPassages(this.ai, rows.map((r) => r.content));
+      const vectors = await this.traces.failing('embedding', 'EMBED', () => embedPassages(this.ai, rows.map((r) => r.content)));
       // Content never changes (no edit endpoint), so a vector stays valid; `IS NULL` makes a rerun a no-op.
       await this.prisma.$transaction(
         rows.map(
@@ -147,11 +189,12 @@ export class ProcessingService {
     // No user message = no possible evidence (only FAILED / assistant rows): advance without LLM calls.
     if (batch.some((x) => x.role === 'USER')) {
       const context = await this.messages.history(conversationId, w + 1, CONTEXT_MESSAGES);
-      const { output, refs } = await extractMemories(this.ai, context, batch);
+      const { output, refs } = await this.traces.failing('extraction', 'GENERATE', () => extractMemories(this.ai, context, batch));
       const validated = validateExtraction(output, refs);
       rejected = validated.rejected;
       ({ planned, conflicts } = await this.checkConflicts(validated.memories));
-      summary = await summarizeConversation(this.ai, await this.messages.history(conversationId, m + 1, SUMMARY_MESSAGES));
+      const history = await this.messages.history(conversationId, m + 1, SUMMARY_MESSAGES);
+      summary = await this.traces.failing('summary', 'GENERATE', () => summarizeConversation(this.ai, history));
     }
 
     const committed = await this.commit(conversationId, w, m, planned, summary);
@@ -175,7 +218,7 @@ export class ProcessingService {
     const open = planned.filter((p) => p.candidate.type !== 'PROCEDURAL');
     if (open.length === 0) return { planned };
     try {
-      const vectors = await embedPassages(this.ai, open.map((p) => p.candidate.content));
+      const vectors = await this.traces.failing('embedding', 'EMBED', () => embedPassages(this.ai, open.map((p) => p.candidate.content)));
       open.forEach((p, i) => (p.vector = vectors[i]));
     } catch (error) {
       this.logger.warn(`conflict check skipped, embedding failed: ${errorName(error)}`);
@@ -189,7 +232,7 @@ export class ProcessingService {
     }
     if (gated.length === 0) return { planned }; // nothing similar stored: no LLM call
 
-    const { decisions, invalid } = await resolveConflicts(this.ai, gated);
+    const { decisions, invalid } = await this.traces.failing('conflict', 'GENERATE', () => resolveConflicts(this.ai, gated));
     gated.forEach((g, i) => (g.planned.decision = decisions[i]!));
     const count = (action: Decision['action']) => decisions.filter((d) => d.action === action).length;
     return { planned, conflicts: { checked: gated.length, superseded: count('update'), unchanged: count('noop'), invalid } };
@@ -247,15 +290,4 @@ export class ProcessingService {
     const created = await tx.memory.create({ data, select: { id: true } });
     if (current) await tx.memory.update({ where: { id: current.id }, data: { supersededById: created.id } });
   }
-}
-
-// A 429 that outlived the retries: the per-minute limit is retried up to BACKGROUND_RETRY's maxDelay,
-// so this is the daily cap (or a limit as long-lasting): every later call would fail the same way.
-export function isRateLimited(error: unknown): boolean {
-  return error instanceof AiModelError && APICallError.isInstance(error.cause) && error.cause.statusCode === 429;
-}
-
-function errorName(error: unknown): string {
-  if (error instanceof AiModelError && APICallError.isInstance(error.cause)) return `${error.name}(${error.cause.statusCode})`;
-  return error instanceof Error ? error.name : 'unknown';
 }

@@ -11,12 +11,16 @@ const prisma = new PrismaClient({
 });
 
 let userId: string;
+const runIds: string[] = [];
+const callIds: string[] = [];
 
 beforeAll(async () => {
   userId = (await prisma.user.create({ data: {} })).id;
 });
 
 afterAll(async () => {
+  await prisma.llmCall.deleteMany({ where: { id: { in: callIds } } });
+  await prisma.processingRun.deleteMany({ where: { id: { in: runIds } } });
   await prisma.memory.deleteMany({ where: { userId } });
   await prisma.conversation.deleteMany({ where: { userId } });
   await prisma.user.delete({ where: { id: userId } });
@@ -92,5 +96,64 @@ describe('Conversation and Message constraints', () => {
     await expect(
       prisma.message.create({ data: { conversationId, seq: 1, role: 'USER', content: 'again' } }),
     ).rejects.toThrow(/Unique constraint/);
+  });
+});
+
+// Observability (Phase 8 step 2): traces carry metadata only; a row must say what happened.
+const okCall = { kind: 'GENERATE', label: 'chat', outcome: 'OK', model: 'm', attempt: 1, durationMs: 120 } as const;
+const llmCall = async (data: Partial<Prisma.LlmCallUncheckedCreateInput>) => {
+  const { id } = await prisma.llmCall.create({ data: { ...okCall, ...data } });
+  callIds.push(id);
+};
+const run = async (data: Partial<Prisma.ProcessingRunUncheckedCreateInput>) => {
+  const { id } = await prisma.processingRun.create({ data: { trigger: 'MANUAL', ...data } });
+  runIds.push(id);
+};
+
+describe('LlmCall constraints', () => {
+  it('accepts a successful call and a failed one with its error class', async () => {
+    await expect(llmCall({})).resolves.toBeUndefined();
+    await expect(
+      llmCall({ outcome: 'FAILED', errorClass: 'AiRateLimitError', model: null, attempt: null, durationMs: null }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('rejects a failed call without an error class, and a successful one with one', async () => {
+    await expect(llmCall({ outcome: 'FAILED' })).rejects.toThrow(/LlmCall_failed_has_error_class/);
+    await expect(llmCall({ errorClass: 'Oops' })).rejects.toThrow(/LlmCall_failed_has_error_class/);
+  });
+
+  it('rejects a successful call without its metrics', async () => {
+    await expect(llmCall({ durationMs: null })).rejects.toThrow(/LlmCall_ok_has_metrics/);
+    await expect(llmCall({ model: null })).rejects.toThrow(/LlmCall_ok_has_metrics/);
+  });
+
+  it('rejects cached input tokens that are negative or exceed the input', async () => {
+    await expect(llmCall({ inputTokens: 500, cachedInputTokens: 400 })).resolves.toBeUndefined();
+    await expect(llmCall({ inputTokens: 500, cachedInputTokens: 501 })).rejects.toThrow(/LlmCall_cached_tokens_valid/);
+    await expect(llmCall({ inputTokens: 500, cachedInputTokens: -1 })).rejects.toThrow(/LlmCall_cached_tokens_valid/);
+  });
+
+  it('rejects attempt 0 and negative counts', async () => {
+    await expect(llmCall({ attempt: 0 })).rejects.toThrow(/LlmCall_counts_valid/);
+    await expect(llmCall({ outputTokens: -1 })).rejects.toThrow(/LlmCall_counts_valid/);
+  });
+});
+
+describe('ProcessingRun constraints', () => {
+  it('accepts a running run, a done one with its report, a failed one with its error class', async () => {
+    await expect(run({})).resolves.toBeUndefined();
+    await expect(run({ status: 'DONE', finishedAt: new Date(), report: { conversations: [] } })).resolves.toBeUndefined();
+    await expect(run({ status: 'FAILED', finishedAt: new Date(), errorClass: 'Error' })).resolves.toBeUndefined();
+  });
+
+  it('rejects a finished time on a running run, and a finished run without one', async () => {
+    await expect(run({ finishedAt: new Date() })).rejects.toThrow(/ProcessingRun_finished_iff_not_running/);
+    await expect(run({ status: 'DONE', report: {} })).rejects.toThrow(/ProcessingRun_finished_iff_not_running/);
+  });
+
+  it('rejects a done run without its report, and a failed run without its error class', async () => {
+    await expect(run({ status: 'DONE', finishedAt: new Date() })).rejects.toThrow(/ProcessingRun_done_has_report/);
+    await expect(run({ status: 'FAILED', finishedAt: new Date() })).rejects.toThrow(/ProcessingRun_failed_has_error_class/);
   });
 });
