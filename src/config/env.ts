@@ -5,6 +5,9 @@ import { z } from 'zod';
 // ConfigModule; the app refuses to start if anything is missing or malformed.
 export const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  // Interface to listen on. Loopback by default: the API and chat UI have no login (single user), so
+  // anyone who can reach the port can chat and read memories. Docker sets 0.0.0.0 inside the container.
+  HOST: z.union([z.ipv4(), z.ipv6(), z.literal('localhost')]).default('127.0.0.1'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   // Owner of all data in the single-user MVP. Created on boot if missing.
   MEMORA_USER_ID: z.uuid(),

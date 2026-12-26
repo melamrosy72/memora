@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Memora</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <p class="banner" role="note">
+      Test data only: the free model host may train on prompts (ADR-006). Don't type anything personal until the
+      Phase 8 privacy review.
+    </p>
+    <div class="layout">
+      <nav class="sidebar" aria-label="Conversations">
+        <button type="button" id="new-chat">New chat</button>
+        <ul id="conversations"></ul>
+      </nav>
+
+      <main class="chat">
+        <ol id="messages" aria-live="polite"></ol>
+        <p id="empty" class="empty">Start a conversation. Memora remembers what you tell it after the memory batch runs.</p>
+        <form id="composer">
+          <textarea id="input" rows="3" maxlength="10000" placeholder="Message Memora (Enter to send, Shift+Enter for a new line)" dir="auto" required></textarea>
+          <div class="actions">
+            <span id="status" class="status" role="status"></span>
+            <button type="button" id="stop" hidden>Stop</button>
+            <button type="submit" id="send">Send</button>
+          </div>
+        </form>
+      </main>
+
+      <aside class="memories" aria-label="Memories">
+        <header>
+          <h2>Memories</h2>
+          <button type="button" id="run-batch" title="Extracts memories from conversations with new messages">
+            Run memory batch
+          </button>
+          <p class="hint">Costs about 2–3 free-tier requests per conversation with new messages.</p>
+          <p id="batch-report" class="report" role="status"></p>
+          <label><input type="checkbox" id="show-all" /> Show superseded</label>
+        </header>
+        <ul id="memory-list"></ul>
+        <p id="no-memories" class="empty" hidden>Nothing remembered yet. Chat, then run the memory batch.</p>
+      </aside>
+    </div>
+  </body>
+</html>
