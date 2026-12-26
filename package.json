@@ -26,7 +26,8 @@
     "try:json": "nest build && node scripts/try-llm.mjs --json",
     "eval:retrieval": "nest build && node scripts/eval-retrieval.mjs",
     "eval:conflict": "nest build && node scripts/eval-conflict.mjs",
-    "eval:extraction": "nest build && node scripts/eval-extraction.mjs"
+    "eval:extraction": "nest build && node scripts/eval-extraction.mjs",
+    "eval:injection": "nest build && node scripts/eval-injection.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.100",
