@@ -1,0 +1,23 @@
+# Secrets and local state: never in an image.
+.env
+*.env
+.git
+.github
+.claude
+
+# Rebuilt inside the image.
+node_modules
+dist
+src/generated
+*.tsbuildinfo
+
+# Not needed at runtime.
+test
+eval
+scripts
+specs
+stages
+coverage
+**/*.spec.ts
+*.md
+*.lnk
