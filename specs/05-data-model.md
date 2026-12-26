@@ -100,7 +100,7 @@ model MemorySource {
 
 ## 2. Database Constraints (raw SQL in migration)
 
-The Prisma schema cannot express these; they are added to the migration SQL so application bugs cannot violate the rules. Implemented in `prisma/migrations/` (actual names: `Memory_pref_check`, `Memory_episodic_not_superseded_check`, `Memory_active_pref_key`, `Memory_importance_check`, `Conversation_watermark_check` in `*_init`; `Memory_active_has_no_successor_check` in `*_memory_active_has_no_successor`; `Memory_content_length_check` in `*_memory_content_length`); covered by `test/db-constraints.e2e-spec.ts`. Prisma's drift check ignores them, so `migrate dev` will not try to drop them.
+The Prisma schema cannot express these; they are added to the migration SQL so application bugs cannot violate the rules. Implemented in `prisma/migrations/` (actual names: `Memory_pref_check`, `Memory_episodic_not_superseded_check`, `Memory_active_pref_key`, `Memory_importance_check`, `Conversation_watermark_check` in `*_init`; `Memory_active_has_no_successor_check` in `*_memory_active_has_no_successor`; `Memory_content_length_check` in `*_memory_content_length`; `LlmCall_*` and `ProcessingRun_*` in `*_observability`; `LlmCall_cached_tokens_valid` in `*_llm_call_cached_tokens`); covered by `test/db-constraints.e2e-spec.ts`. Prisma's drift check ignores them, so `migrate dev` will not try to drop them.
 
 ```sql
 -- ADR-005: procedural ⇔ has preference key/value
@@ -131,6 +131,22 @@ ALTER TABLE "Memory" ADD CONSTRAINT memory_active_has_no_successor_check
 ALTER TABLE "Conversation" ADD CONSTRAINT conversation_watermark_check
   CHECK ("processedUpTo" >= 0 AND "processedUpTo" <= "lastSeq");
 
+-- Phase 8 step 2 (observability): a trace says what happened; a run's status agrees with its end
+ALTER TABLE "LlmCall" ADD CONSTRAINT "LlmCall_failed_has_error_class"
+  CHECK (("outcome" = 'FAILED') = ("errorClass" IS NOT NULL));
+ALTER TABLE "LlmCall" ADD CONSTRAINT "LlmCall_ok_has_metrics"
+  CHECK ("outcome" <> 'OK' OR ("model" IS NOT NULL AND "attempt" IS NOT NULL AND "durationMs" IS NOT NULL));
+ALTER TABLE "LlmCall" ADD CONSTRAINT "LlmCall_counts_valid"   -- attempt ≥ 1, counts and duration ≥ 0
+  CHECK (...);
+ALTER TABLE "LlmCall" ADD CONSTRAINT "LlmCall_cached_tokens_valid"   -- step 3: 0 ≤ cached ≤ input
+  CHECK (...);
+ALTER TABLE "ProcessingRun" ADD CONSTRAINT "ProcessingRun_finished_iff_not_running"
+  CHECK (("status" = 'RUNNING') = ("finishedAt" IS NULL));
+ALTER TABLE "ProcessingRun" ADD CONSTRAINT "ProcessingRun_done_has_report"
+  CHECK ("status" <> 'DONE' OR "report" IS NOT NULL);
+ALTER TABLE "ProcessingRun" ADD CONSTRAINT "ProcessingRun_failed_has_error_class"
+  CHECK (("status" = 'FAILED') = ("errorClass" IS NOT NULL));
+
 -- Phase 5 (ADR-003, ADR-008): cosine HNSW on active memories only; queries repeat the predicate
 CREATE INDEX "Memory_embedding_active_hnsw_idx" ON "Memory"
   USING hnsw (embedding vector_cosine_ops) WHERE status = 'ACTIVE';
@@ -159,5 +175,5 @@ The row lock serializes inserts per conversation, so within a conversation **com
 
 | Item | Added in |
 |---|---|
-| LLM usage / cost tracking table | Phase 2 |
+| LLM usage / cost tracking table | Done in Phase 8 step 2: `LlmCall` + `ProcessingRun` (03-architecture §3.1). No `userId`: single user, and eval calls have none; ownership goes through the linked conversation. Cost column when a paid model is used |
 | Conversation deletion policy (effect on derived memories) | Deferred; not in MVP scope |

@@ -13,7 +13,8 @@ Decisions, knowledge gaps and status notes live in [PROGRESS.md](PROGRESS.md).
 | 5 · Embeddings & Retrieval | ⏳ Todo | ~1 day |
 | 6 · Context Injection | ⏳ Todo | ~0.5–1 day |
 | 7 · Lifecycle & Quality | ⏳ Todo | ~1–2 days |
-| 8 · Production Readiness | ⏳ Todo | ~1–2 days |
+| 8 · Production Readiness | 🔄 4/5 | ~1–2 days |
+| 9 · Chat UI (pulled forward) | ✅ Done | ~0.5 day |
 
 Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (prompt iteration).
 
@@ -91,8 +92,16 @@ Total ~8–12 working days. Phases 4 and 7 are the most likely to overrun (promp
 - [x] `stages/phase-7-flow.md`
 
 ## Phase 8 · Production Readiness
-- [ ] **→** Memory-poisoning / prompt-injection test suite
-- [ ] Observability: LLM call traces, batch run reports
-- [ ] Cost review; prompt caching where the provider supports it
-- [ ] Dockerize app + CI
-- [ ] Privacy review: data minimization to provider, secrets handling
+- [x] Memory-poisoning / prompt-injection suite (`npm run eval:injection`): leaks found (1/3), fixed with prompt rules + pasted-content guard that rejects (`src/memory/suspect.ts`)
+- [x] Observability: `LlmCall` + `ProcessingRun` tables, `AsyncLocalStorage` trace context, failed calls recorded where caught; e2e moved to its own `memora_test` DB
+- [x] Cost review (03-architecture §3.2): free tier = requests/day; paid ≈ $0.23–0.76/month; prompt caching no lever (free host, short prompts); `cachedInputTokens` tracked; option A: no change
+- [x] Docker + CI: local only (compose `app` profile, `Dockerfile` with a `migrate` target, 448 MB), CI on PRs (checks → e2e, fake models)
+- [ ] **→** Privacy review: data minimization to provider, secrets handling
+
+## Phase 9 · Chat UI (pulled forward, 2026-12-26) ✅
+Runs between Phase 8 steps 1 and 2: a test harness to chat by hand. Option A (user): static page served by Nest (`public/`, `useStaticAssets`), vanilla JS, no new packages, no build step. Frontend only: the API already covers it.
+- [x] Serve `public/` (CSP, e2e test through the same `serveWebUi` as `main.ts`) + chat page: conversation sidebar, history, streamed reply, Stop, test-data banner
+- [x] Memories panel (active by default, "Show superseded", hard delete with confirm) + "Run memory batch" button with a report summary; `HOST` env (default `127.0.0.1`: no login, so not on the LAN)
+- [x] Manual check in the browser (user, 2026-12-26: worked as expected) + `stages/phase-9-flow.md`
+
+**Done when:** you can chat, stop a reply, run the batch and see/delete memories from the browser; Phase 8 step 2 resumes after.

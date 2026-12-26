@@ -1,0 +1,81 @@
+name: CI
+
+# Phase 8 step 4 (user, 2026-12-26): CI on pull requests into main, plus a manual run. No deploy
+# workflow: Memora runs locally (docker compose --profile app), never on a server (no login yet).
+# Private repo: every run spends Actions minutes, so drafts and docs-only changes skip.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# What the app's env schema requires (src/config/env.ts). Fake values on purpose: the tests use fake
+# models, and a call that slipped through to OpenRouter fails with 401 instead of spending requests.
+env:
+  DATABASE_URL: postgresql://memora:memora@localhost:5432/memora # e2e derives memora_test from it
+  MEMORA_USER_ID: 00000000-0000-4000-8000-000000000001
+  OPENROUTER_API_KEY: ci-fake-key-no-real-calls
+  LLM_MODEL: ci/fake-model
+
+jobs:
+  checks:
+    name: Lint, type check, unit tests
+    # Drafts skip CI; marking the PR "Ready for review" runs it.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci # postinstall: prisma generate
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  e2e:
+    name: E2E tests (Postgres + Redis, fake models)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18 # same image as compose.yaml: migrations need the vector extension
+        env:
+          POSTGRES_USER: memora
+          POSTGRES_PASSWORD: memora
+          POSTGRES_DB: memora
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U memora -d memora"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      # globalSetup creates memora_test and applies the migrations (test/global-setup.ts).
+      - run: npm run test:e2e

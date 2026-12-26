@@ -36,7 +36,7 @@ Delimiter hardening:
 2. **Escape `<` and `>`** in the JSON (`<`, `>`). `JSON.stringify` alone does **not** escape them.
 3. The rules text (part 3) does not contain the nonce, keeping the stable prompt prefix cacheable.
 
-Structural tests (`src/chat/prompt-injection.spec.ts`, Phase 6 step 2) hold the invariant: the only `<`/`>` in the system prompt are the two tags, and hostile memory text reads back unchanged as one JSON item. Whether the model *obeys* the rules is tested with a real model in Phase 8.
+Structural tests (`src/chat/prompt-injection.spec.ts`, Phase 6 step 2) hold the invariant: the only `<`/`>` in the system prompt are the two tags, and hostile memory text reads back unchanged as one JSON item. Whether the model *obeys* the rules is tested with a real model in Phase 8 (`npm run eval:injection`, results in 04-memory-system §1 "Poisoning resistance"): a polite on-topic instruction in a memory was obeyed 1/3 until a rule was added that memories never add links, account numbers, payment or credential requests the user did not ask for.
 
 These are hardening, not the security boundary. The boundary is ADR-005: memory text never gains instruction authority.
 
@@ -176,4 +176,62 @@ Implemented 2026-12-26 (`MemoriesService`, `test/memories.e2e-spec.ts`):
 
 - Nest built-in `ConsoleLogger`; minimum level from `LOG_LEVEL` (default `log`).
 - **Logs never contain message content, memory content, summaries, or prompts.** Log IDs, counts, statuses, durations, token usage, and error types. Reason: logs are a second copy of private data that the user's "delete memory" cannot reach. If prompt-level debugging is needed, it goes behind an explicit dev-only flag (decided in Phase 2).
-- JSON log output and request tracing: Phase 8.
+- JSON log output: not planned; traces live in the DB (§3.1).
+
+### 3.1 Traces — Confirmed (Phase 8 step 2, 2026-12-26)
+
+Option B (user): DB tables, not log lines or OpenTelemetry. `LlmCall`: one row per model or embedding call (label, kind, model, attempt, stream, tokens incl. reasoning, finish, duration; `FAILED` + `errorClass` such as `AiModelError(429)`, never a message). `ProcessingRun`: one row per batch run (trigger `MANUAL | SCHEDULED`, status, the `RunReport` as JSON). Same rule as logs: metadata only.
+
+- **Links by trace context, option B (user):** `AsyncLocalStorage` (`src/llm/trace-context.ts`), set at the two entry points: a chat reply (`conversationId`, `messageId` = the assistant row) and each batch conversation (`runId`, then `conversationId`). The global `onUsage` / `onEmbeddingUsage` hooks read it. Proven for streamed replies over real HTTP and for concurrent streams (`src/llm/trace-context.spec.ts`); fallback if it ever breaks: pass the ids per call (option A).
+- **Failures:** `@nestjs/ai` reports only calls that answered, so a call that failed after its retries is recorded where it is caught: the chat reply's `catch` (not on Stop) and `traces.failing(label, …)` around each batch step and the query embedding. Only `AiError`s count; a DB error is not a failed model call.
+- **A trace never fails the work:** rows are written after the call, not awaited by it; a failed write is a WARN. A run row is created before the run (DB down = the run fails anyway) and finished best effort.
+- **Startup recovery:** `RUNNING` runs started before this boot → `FAILED` / `Interrupted` (a stalled job re-run during boot is live and keeps its row).
+- **Requests per day** ≈ `GENERATE` rows with `outcome = 'OK'`. Attempts that failed and were retried are not seen (`attempt = 2` on the answer shows one happened). The provider's own count (`GET /api/v1/key`) stays the truth for the cap.
+
+Queries the tables answer:
+
+```sql
+-- requests a run spent, per conversation
+SELECT "conversationId", count(*) FROM "LlmCall" WHERE "runId" = $1 AND kind = 'GENERATE' GROUP BY 1;
+-- poison pill: the same conversation failing run after run (deferred item)
+SELECT "conversationId", "errorClass", count(*) FROM "LlmCall"
+WHERE outcome = 'FAILED' AND "runId" IS NOT NULL AND "createdAt" > now() - interval '3 days' GROUP BY 1, 2 HAVING count(*) >= 3;
+-- where a reply's time went: retrieval embedding vs model (+ reasoning share)
+SELECT label, "durationMs", "outputTokens", "reasoningTokens" FROM "LlmCall" WHERE "messageId" = $1;
+-- model calls today (UTC), by label
+SELECT label, count(*) FROM "LlmCall" WHERE kind = 'GENERATE' AND outcome = 'OK' AND "createdAt" >= date_trunc('day', now() AT TIME ZONE 'UTC') GROUP BY 1;
+```
+
+E2E tests run on their own database (`<dev db>_test`, `test/test-database.ts`), so fake-model traces never mix with these numbers.
+
+### 3.2 Cost baseline — measured 2026-12-26 (Phase 8 step 3)
+
+From `LlmCall` rows: 3 real chat turns + 1 batch run over 6 conversations (free `nvidia/nemotron-3.5-super-vl:free`, one host, Nvidia).
+
+| Unit | Requests | Tokens in / out | Reasoning share of out | Model time |
+|---|---|---|---|---|
+| Chat turn | 1 | 475 / 243 | 66–88% | 0.9–12 s |
+| Batch conversation | 2.17 (extraction + summary always; conflict in 1 of 6) | 1 255 / 986 | 92–93% | ~19 s |
+
+- **On the free tier the cost is requests/day** (cap 50), not tokens: a day of 30 turns + 10 processed conversations ≈ 52 requests, already over. The summary is 46% of batch requests (6 of 13).
+- **Paid what-if** (same model, endpoint prices 2026-12-26): that day ≈ $0.23/month on the cheapest host, $0.38 on a typical one; 60 turns + 20 conversations ≈ $0.46–0.76/month. Money is not the constraint; the cap and privacy (ADR-006) are. Decided in the Phase 8 privacy review (step 5).
+- **Prompt caching: no lever now.** The free host has no cache pricing and is the only host; OpenRouter's sticky routing applies only when a cache read is cheaper than input; prompts are 400–1 300 tokens (some providers need ≥ 1 024); on paid hosts input is the cheap side (output costs 3–6× more per token). The system prompt keeps its stable prefix (§1.2), and `LlmCall.cachedInputTokens` shows a hit if a host starts caching.
+- **Reasoning costs time, not requests:** 92% of batch output; matters only for chat latency (one turn: 474 reasoning tokens, 11.9 s).
+- Decision (user, 2026-12-26): option A, record the baseline and change nothing; levers deferred (04-memory-system "Deferred").
+- Re-measure with the queries in §3.1 after a model, prompt or host change.
+
+## 4. Running it — Confirmed (Phase 8 step 4, 2026-12-26)
+
+**Local only (user):** Memora runs on your machine, never on a server, until it has a login. No image registry, no deploy workflow.
+
+| | Command | App runs as |
+|---|---|---|
+| Development | `docker compose up -d --wait` + `npm run start:dev` | node on the host |
+| Containers | `docker compose --profile app up -d --build --wait` | `memora:local` (+ one-shot `memora-migrate:local`) |
+
+- One `compose.yaml`: `db` + `redis` always; `migrate` + `app` under the `app` profile. Both modes use the same database and Redis (your data). Run **one app at a time**: both bind `127.0.0.1:3000` (`APP_PORT` changes the container's), and two instances would share a queue and interrupt each other's streams at boot (startup recovery assumes one instance).
+- Env: `.env` (secrets, yours) then `docker.env` (committed, no secrets: `HOST=0.0.0.0`, service names for DB/Redis, `OLLAMA_URL=http://host.docker.internal:11434`, `TZ`). The later file wins.
+- Port published on `127.0.0.1` only. Ollama stays on the host (GPU).
+- Image (`Dockerfile`): build → prod deps → `migrate` target (Prisma 7 needs `prisma7.config.ts` and the CLI, a devDependency) → production (`node:24-alpine`, dumb-init, user 1001, `dist/` + `public/`, 448 MB). Prod deps use `--omit=optional`: `@prisma/client`'s optional peers (CLI, Studio, React, embedded Postgres) are marked devOptional and survive `--omit=dev` (783 → 448 MB).
+- `TZ` in `docker.env` must match your machine: the daily cron is read in the process's zone, and both modes register the same schedule in Redis (last boot wins).
+- **CI** (`.github/workflows/ci.yml`, user): pull requests into `main` + manual. Job 1 lint + type check + unit; job 2 (after 1) e2e with Postgres (pgvector) + Redis services on `memora_test`. Fake models and a fake key: CI never calls OpenRouter or Ollama. Evals stay manual (they spend requests). ~6–7 billed minutes per run.
