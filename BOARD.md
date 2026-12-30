@@ -9,10 +9,10 @@ Decisions, knowledge gaps and status notes live in [PROGRESS.md](PROGRESS.md).
 | 1 · Foundation | ✅ Done | ~2–3h |
 | 2 · LLM Integration | ✅ Done | ~3–4h |
 | 3 · Conversations | ✅ Done | ~3–4h |
-| 4 · Memory Extraction | 🔄 4/5 | ~1–2 days |
-| 5 · Embeddings & Retrieval | ⏳ Todo | ~1 day |
-| 6 · Context Injection | ⏳ Todo | ~0.5–1 day |
-| 7 · Lifecycle & Quality | ⏳ Todo | ~1–2 days |
+| 4 · Memory Extraction | ✅ Done | ~1–2 days |
+| 5 · Embeddings & Retrieval | ✅ Done | ~1 day |
+| 6 · Context Injection | ✅ Done | ~0.5–1 day |
+| 7 · Lifecycle & Quality | ✅ Done | ~1–2 days |
 | 8 · Production Readiness | 🔄 4/5 | ~1–2 days |
 | 9 · Chat UI (pulled forward) | ✅ Done | ~0.5 day |
 
